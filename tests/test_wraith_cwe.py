@@ -35,3 +35,16 @@ def test_normalized_output_carries_cwe_ids_and_validates(tmp_path, with_cache):
     jsonschema.validate(doc, json.loads((ROOT / "schemas/v2/sca-advisories.schema.json").read_text()))
     adv = doc["advisories"][0]
     assert (adv.get("cwe_ids") == [20, 89]) if with_cache else ("cwe_ids" not in adv)
+
+def test_hostile_records_never_crash(tmp_path):
+    root = tmp_path / "h"; d = root / "osv-scalibr" / "PyPI"; d.mkdir(parents=True)
+    with zipfile.ZipFile(d / "all.zip", "w") as z:
+        z.writestr("A.json", json.dumps({"database_specific": "str", "aliases": ["G"]}))
+        z.writestr("B.json", json.dumps({"database_specific": {"cwe_ids": 5}}))
+        z.writestr("C.json", json.dumps({"aliases": 5}))
+        z.writestr("D.json", "[" * 100000)
+        z.writestr("E.json", json.dumps({"id": "E"}))
+        z.writestr("G.json", json.dumps({"database_specific": {"cwe_ids": ["CWE-79"]}}))
+    zp = d / "all.zip"; raw = bytearray(zp.read_bytes()); i = raw.index(b'{"id": "E"}'); raw[i:i + 4] = b"\xff\xff\xff\xff"; zp.write_bytes(raw)
+    assert osv_cwe_ids(root, "PyPI", "A") == [79]
+    for k in "BCDE": assert osv_cwe_ids(root, "PyPI", k) == []

@@ -41,3 +41,82 @@ def _load(path: Path) -> Catalog:
 
 def load_catalog(path: Path | None = None) -> Catalog:
     return _load(Path(path) if path else DEFAULT_PATH)
+
+
+SECRET_CWE = 798
+_BAD_STATUS = {"Deprecated", "Obsolete"}
+_BAD_USAGE = {"Discouraged", "Prohibited"}
+
+
+def validate_cwe_relations(finding: dict, catalog: Catalog, *, stage: str,
+                           advisory_cwes: list[int] | None = None) -> list[str]:
+    """Return diagnostics (prefixed with the finding id) for a finding's cwe_relations."""
+    fid = finding.get("id", "?")
+    rels = finding.get("cwe_relations")
+    errs: list[str] = []
+
+    def err(msg: str) -> None:
+        errs.append(f"{fid} {msg}")
+
+    if not isinstance(rels, list) or not rels:
+        return [f"{fid} cwe_relations required"]
+    for r in rels:
+        cid, role, review, src = r.get("cwe_id"), r.get("role"), r.get("review"), r.get("source")
+        tag = f"CWE-{cid}" if cid is not None else "CWE-null"
+        if (role == "step") != (r.get("primitive_id") is not None):
+            err(f"{tag} primitive_id must be set if and only if role is step")
+        if (cid is None) != (review == "no_precise_cwe"):
+            err(f"{tag} cwe_id null if and only if review is no_precise_cwe")
+        if (r.get("corrected_from") is not None) != (review == "corrected"):
+            err(f"{tag} corrected_from set if and only if review is corrected")
+        if src == "model" and cid is not None and not r.get("evidence_refs"):
+            err(f"{tag} model relation requires evidence_refs")
+        if stage == "synthesis" and review not in ("proposed", "no_precise_cwe"):
+            err(f"{tag} review {review} not allowed at synthesis stage")
+        if stage == "final" and review == "proposed":
+            err(f"{tag} review proposed not allowed at final stage")
+        if r.get("catalog_version") != catalog.version:
+            err(f"{tag} catalog_version {r.get('catalog_version')} != {catalog.version}")
+        if cid is None:
+            continue
+        e = catalog.get(cid)
+        if e is None:
+            err(f"{tag} unknown CWE")
+        elif src == "model":
+            if e.get("kind") != "weakness":
+                err(f"{tag} is a {e.get('kind')}, not a weakness")
+            elif e.get("status") in _BAD_STATUS:
+                err(f"{tag} status {e.get('status')} not allowed")
+            elif e.get("mapping_usage") in _BAD_USAGE:
+                err(f"{tag} mapping usage {e.get('mapping_usage')} not allowed")
+            elif not catalog.is_view_1003_or_descendant(cid):
+                err(f"{tag} is outside CWE view 1003")
+
+    kind = finding.get("finding_kind")
+    sig = [(r.get("role"), r.get("source")) for r in rels]
+    if kind == "code":
+        if sig != [("primary", "model")]:
+            err("code finding requires exactly one primary model relation")
+    elif kind == "secret":
+        if sig != [("primary", "secret_table")] or rels[0].get("cwe_id") != SECRET_CWE:
+            err(f"secret finding requires exactly one primary secret_table relation with CWE-{SECRET_CWE}")
+    elif kind == "chain":
+        want = [s.get("primitive_id") for s in finding.get("primitive_steps", [])]
+        got = [r.get("primitive_id") for r in rels]
+        if any(x != ("step", "model") for x in sig):
+            err("chain finding allows only step model relations")
+        if got != want:
+            err(f"chain relations must follow primitive order {want}, got {got}")
+    elif kind == "dependency":
+        if any(x != ("advisory", "advisory") for x in sig) and not (
+                len(rels) == 1 and rels[0].get("review") == "no_precise_cwe"
+                and sig[0][1] == "advisory"):
+            err("dependency relations must be advisory-sourced")
+        elif advisory_cwes is not None:
+            if advisory_cwes:
+                if sorted(r.get("cwe_id") for r in rels if r.get("cwe_id") is not None) != sorted(advisory_cwes) \
+                        or len(rels) != len(advisory_cwes):
+                    err(f"dependency relations {[r.get('cwe_id') for r in rels]} must match advisory CWEs {sorted(advisory_cwes)}")
+            elif len(rels) != 1 or rels[0].get("cwe_id") is not None:
+                err("dependency without advisory CWEs requires a single no_precise_cwe relation")
+    return errs

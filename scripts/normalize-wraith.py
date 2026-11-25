@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Normalize the actual Wraith envelope without retaining raw tool output."""
 from __future__ import annotations
-import argparse, hashlib, json, os, subprocess, sys
+import argparse, hashlib, json, os, re, subprocess, sys, zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,8 +14,23 @@ def write(path: Path, doc: object) -> bytes:
 def severity(value: object) -> str:
     text = str(value or "unknown").lower()
     return text if text in {"critical", "high", "medium", "low", "unknown"} else "unknown"
+def osv_cwe_ids(cache_root: Path, ecosystem: str, advisory_id: str) -> list[int]:
+    sys.path.insert(0, str(Path(__file__).resolve().parent)); from osv_snapshot import target_path
+    try:
+        with zipfile.ZipFile(target_path(cache_root, ecosystem)) as z:
+            def ids(name: str) -> list[int]:
+                try: rec=json.loads(z.read(f"{name}.json"))
+                except (KeyError, ValueError): return []
+                cwes=(rec.get("database_specific") or {}).get("cwe_ids") if isinstance(rec, dict) else None
+                return sorted({int(m.group(1)) for c in cwes or [] if isinstance(c,str) and (m:=re.fullmatch(r"CWE-([1-9][0-9]{0,8})", c))})
+            found=ids(advisory_id)
+            if found: return found
+            try: aliases=json.loads(z.read(f"{advisory_id}.json")).get("aliases") or []
+            except (KeyError, ValueError, AttributeError): return []
+            return next((f for al in aliases if isinstance(al,str) and (f:=ids(al))), [])
+    except (OSError, zipfile.BadZipFile): return []
 def main() -> int:
-    p=argparse.ArgumentParser(); p.add_argument("--repo", type=Path, required=True); p.add_argument("--lockfile", type=Path, required=True); p.add_argument("--ecosystem", required=True); p.add_argument("--database-snapshot", required=True); p.add_argument("--database-sha256", required=True); p.add_argument("--scanner-exit-status", type=int, choices=(0, 1), required=True); p.add_argument("--output", type=Path, required=True); p.add_argument("--receipt", type=Path, required=True); a=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument("--repo", type=Path, required=True); p.add_argument("--lockfile", type=Path, required=True); p.add_argument("--ecosystem", required=True); p.add_argument("--database-snapshot", required=True); p.add_argument("--database-sha256", required=True); p.add_argument("--scanner-exit-status", type=int, choices=(0, 1), required=True); p.add_argument("--osv-cache", type=Path); p.add_argument("--output", type=Path, required=True); p.add_argument("--receipt", type=Path, required=True); a=p.parse_args()
     started=now()
     try: raw=json.load(sys.stdin)
     except json.JSONDecodeError as exc: raise SystemExit(f"Wraith emitted malformed JSON: {exc}")
@@ -39,7 +54,7 @@ def main() -> int:
             if not name or not advisory: raise SystemExit("Wraith result is missing package or advisory ID")
             stable=hashlib.sha256("\0".join((ecosystem,name,version,advisory)).encode()).hexdigest()[:16]
             refs=[str(item)[:512] for item in vuln.get("References", []) if isinstance(item,str)][:10]
-            advisories.append({"id":f"SCA-{stable}","advisory_id":advisory,"package":name,"version":version,"ecosystem":ecosystem,"severity":severity(vuln.get("Severity")),"summary":str(vuln.get("Summary", ""))[:1000],"references":refs,"source_lockfile":lockfile_ref})
+            advisories.append({"id":f"SCA-{stable}","advisory_id":advisory,"package":name,"version":version,"ecosystem":ecosystem,"severity":severity(vuln.get("Severity")),"summary":str(vuln.get("Summary", ""))[:1000],"references":refs,"source_lockfile":lockfile_ref, **({"cwe_ids":osv_cwe_ids(a.osv_cache,a.ecosystem,advisory)} if a.osv_cache else {})})
     package_count=raw.get("package_count"); vulnerability_count=raw.get("vulnerability_count")
     if not isinstance(package_count,int) or package_count < 0: raise SystemExit("Wraith package_count must be a non-negative integer")
     if package_count != len(raw["results"]): raise SystemExit("Wraith package_count does not match results")

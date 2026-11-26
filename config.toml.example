@@ -150,3 +150,7 @@ max_output_kb = 256
 max_parallel = 1
 # Sanitized regression tests and draft patches are retained under the run.
 # Exact proof tokens and raw command output are never rendered into reports.
+
+# [harness.triage]
+# Accepted-risk marks and finding fingerprints, kept outside scans/ and target/.
+# db_path = "triage/triage.db"

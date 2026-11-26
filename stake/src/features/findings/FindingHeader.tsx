@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, type ReactNode, useId, useRef, useState } from 'react';
 import { ArrowRight, FileCode2, ShieldCheck, Wrench } from 'lucide-react';
 import type { FindingRecord } from '../../domain/types';
 import { dateLabel, human } from '../../app/state';
@@ -7,7 +7,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '..
 import { CweBadges } from './CweRelations';
 import './finding-header.css';
 
-export default function FindingHeader({ finding, onRepair, onReproduce }: { finding: FindingRecord; onRepair?: () => void; onReproduce?: () => void }) {
+export default function FindingHeader({ finding, onRepair, onReproduce, children }: { finding: FindingRecord; onRepair?: () => void; onReproduce?: () => void; children?: ReactNode }) {
   const summary = finding.attackSummary || finding.impact || 'This record preserves an unresolved or non-promoted assessment outcome.';
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
@@ -39,6 +39,7 @@ export default function FindingHeader({ finding, onRepair, onReproduce }: { find
           <p id={summaryId} ref={summaryRef} className={'finding-summary-text ' + (expanded ? 'expanded' : '')}>{summary}</p>
           {overflows && <Button variant="ghost" size="sm" className="finding-summary-toggle" aria-expanded={expanded} aria-controls={summaryId} onClick={() => setExpanded(value => !value)}>{expanded ? 'Show less' : 'Read full summary'}</Button>}
         </div>
+        {children}
         {onRepair && <div className="finding-header-actions"><Button size="sm" onClick={onRepair}><Wrench size={14}/>Read repair instructions<ArrowRight size={14}/></Button><Button variant="ghost" size="sm" onClick={onReproduce}>Read reproduction steps</Button></div>}
       </div>
       <dl className="finding-header-facts" aria-label="Finding facts">

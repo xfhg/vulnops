@@ -3,12 +3,35 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { AlertCircle, ArrowRight, FolderOpen, LoaderCircle, RefreshCw, X } from 'lucide-react';
 import { Badge, Button } from '../../components/ui';
 import type { SourceFieldErrors, SourcePair, SourceSubmissionResult, WorkspaceSourceState } from '../../domain/sources';
+import type { ImportResult } from '../../data/triage';
 import './settings.css';
+
+function ImportMarks({ onImport }: { onImport: (document: unknown) => Promise<ImportResult> }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [result, setResult] = useState('');
+  const [error, setError] = useState('');
+  async function run() {
+    if (!file) return;
+    setResult(''); setError('');
+    let document: unknown;
+    try { document = JSON.parse(await file.text()); } catch { setError('The selected file is not valid JSON.'); return; }
+    try { const r = await onImport(document); setResult(`${r.imported.length} imported, ${r.merged.length} merged, ${r.withdrawn.length} withdrawn, ${r.skipped.length} skipped`); }
+    catch (e) { setError(e instanceof Error ? e.message : 'The import failed.'); }
+  }
+  return <section className="sources-current" aria-label="Accepted-risk marks">
+    <div className="sources-section-heading"><h3>Accepted-risk marks</h3></div>
+    <label>Marks export file<input type="file" accept="application/json,.json" onChange={event => setFile(event.target.files?.[0] ?? null)} /></label>
+    <Button type="button" variant="outline" size="sm" disabled={!file} onClick={() => void run()}>Import marks</Button>
+    {result && <p role="status">{result}</p>}
+    {error && <p role="alert" className="error-text">{error}</p>}
+  </section>;
+}
 
 export interface ReportSourcesProps {
   state: WorkspaceSourceState;
   busy: boolean;
   onLoad: (pair: SourcePair, expectedGeneration: string) => Promise<SourceSubmissionResult>;
+  onImportMarks?: (document: unknown) => Promise<ImportResult>;
 }
 
 function sourceDraft(state: WorkspaceSourceState): SourcePair {
@@ -56,7 +79,7 @@ function CurrentSources({ state }: { state: WorkspaceSourceState }) {
 }
 
 /** Shared by the first-launch page and settings sheet; draft ownership stays local. */
-function ReportSourceForm({ state, busy, onLoad }: ReportSourcesProps) {
+function ReportSourceForm({ state, busy, onLoad, onImportMarks }: ReportSourcesProps) {
   const id = useId();
   const [draft, setDraft] = useState<SourcePair>(() => sourceDraft(state));
   const [draftGeneration, setDraftGeneration] = useState(state.generation);
@@ -158,6 +181,7 @@ function ReportSourceForm({ state, busy, onLoad }: ReportSourcesProps) {
   const ambiguousAdvantage = state.sources.filter(source => source.kind === 'advantage').length > 1;
   return <div className="report-source-content">
     <CurrentSources state={state} />
+    {onImportMarks && <ImportMarks onImport={onImportMarks} />}
     <SourceStatus state={state} />
     <form className="report-source-form" onSubmit={submit} noValidate aria-label="Report source folders" aria-busy={loading}>
       {stale && <div className="sources-notice sources-stale" role="alert">

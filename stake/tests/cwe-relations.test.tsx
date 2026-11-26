@@ -36,3 +36,7 @@ it('renders nothing for empty relations and ids', () => {
   const { container } = render(<><CweBadges ids={[]} /><CweRelationsPanel accepted={false} relations={[]} /></>);
   expect(container).toBeEmptyDOMElement();
 });
+it('omits non-string review, rationale and primitive_id instead of crashing', () => {
+  render(<CweRelationsPanel accepted={false} relations={[{ cwe_id: 89, role: 'step', primitive_id: 7, review: 5, rationale: { a: 1 } } as never]} />);
+  expect(screen.getByRole('link', { name: 'CWE-89' })).toBeInTheDocument();
+});

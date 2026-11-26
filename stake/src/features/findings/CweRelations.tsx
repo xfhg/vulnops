@@ -16,12 +16,12 @@ export function CweRelationsPanel({ relations, accepted }: { relations: CweRelat
   return <ul className="cwe-relations" aria-label="Weaknesses (CWE)">{relations.map((r, i) => {
     const valid = isCweId(r.cwe_id);
     return <li key={i}>
-      {r.role === 'step' && r.primitive_id ? `${r.primitive_id}: ` : ''}
+      {r.role === 'step' && typeof r.primitive_id === 'string' && r.primitive_id ? `${r.primitive_id}: ` : ''}
       {valid ? <CweLink id={r.cwe_id as number} /> : (r.review === 'no_precise_cwe' || r.cwe_id === null ? <span>No precise CWE</span> : <span>Invalid CWE</span>)}
-      {r.review ? ` · ${r.review.replace(/_/g, ' ')}` : ''}
+      {typeof r.review === 'string' && r.review ? ` · ${r.review.replace(/_/g, ' ')}` : ''}
       {isCweId(r.corrected_from) && <> · corrected from <CweLink id={r.corrected_from} /></>}
       {r.source === 'advisory' ? ' · per advisory' : ''}
-      {r.rationale ? ` · ${r.rationale}` : ''}
+      {typeof r.rationale === 'string' && r.rationale ? ` · ${r.rationale}` : ''}
       {accepted && valid ? ' · risk accepted' : ''}
     </li>;
   })}</ul>;

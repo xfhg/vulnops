@@ -17,7 +17,7 @@
 - Completed runs are read from the published bundle and **never written back**: no write inside `scans/<run>/`.
 - Marks: `status` is always `accepted_risk`; `reason` is required and non-empty; marks are **withdrawn, never deleted**; no author field.
 - Mark fields: `mark_id · application · fingerprint · origin run_id + finding_id · status · reason · marked_at · imported_from_export (bool) · withdrawn_at (nullable)`.
-- Fingerprint inputs: repository / root-cause file · function (trace sink `scope`) · `finding_kind`. A **line-number shift must not change it**. The primary CWE is stored beside it, not hashed (spec §7: "CWE match strengthens it").
+- Fingerprint inputs: repository / root-cause file · root-cause function (`root_causes[0].scope`) · sink function (trace sink `scope`, `""` when none) · `finding_kind`. Two root causes in one file that reach the same sink stay distinct. A **line-number shift must not change it**. The primary CWE is stored beside it, not hashed (spec §7: "CWE match strengthens it").
 - `embedding_text = title + attack_summary + root-cause functions + CWE names`. Produce text only, no vectors (non-goal).
 - `application` = the report's `repository` field (the `run-audit.sh --application-name` / inventory `application_name` value, which `render-report.py:816` writes there).
 - Import: each origin run/finding must exist in a known (indexed) run, a reason is required, and duplicates merge by fingerprint.
@@ -36,7 +36,7 @@
 1. **Line shift and harmless formatting changes between runs** (line 42 → 57, `./src/a.py` vs `src/a.py`, `approve(req)` vs `approve`). Expected: same fingerprint. Test: Task 1 `test_fingerprint_ignores_line_and_normalizes_path_and_signature`.
 2. **Import of an export whose fingerprint no longer matches the indexed finding** (a stale or hand-edited file). Expected: rejected with a diagnostic, so a mark never attaches to the wrong finding. Test: Task 3 `test_import_rejects_fingerprint_mismatch_and_unknown_origin`.
 3. **Any attempt to delete a mark, or to change it beyond withdrawing it once**, including through raw SQL from a future second writer. Expected: SQLite aborts. Test: Task 2 `test_marks_cannot_be_deleted_or_rewritten`.
-4. **A legacy run whose findings have no `cwe_relations`, no sink in `trace`, or no `attack_summary`.** Expected: it indexes, with `primary_cwe` null and the function taken from the first root cause. Test: Task 1 `test_fingerprint_and_text_tolerate_legacy_finding`.
+4. **A legacy run whose findings have no `cwe_relations`, no sink in `trace`, or no `attack_summary`.** Expected: it indexes, with `primary_cwe` null and an empty sink function in the fingerprint. Test: Task 1 `test_fingerprint_and_text_tolerate_legacy_finding`.
 5. **A DB path configured inside `scans/` or `target/`.** Expected: refused before any file is created. Test: Task 1 `test_db_path_refuses_scans_and_target`.
 
 ---
@@ -125,7 +125,7 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'triage_store'`
 - [ ] **Step 3: Implement the core in `scripts/triage_store.py`**
 
   - `resolve_db_path`: precedence `explicit` → `[harness.triage].db_path` from the TOML at `VULNOPS_CONFIG_PATH` (default `root/"config.toml"`; a missing file or key means default) → `root/"triage/triage.db"`. Relative paths resolve against `root`. Resolve both `root` and the result fully (`Path.resolve()`, so symlinked temp dirs compare correctly), then raise `TriageError` if the result is inside `root/"scans"` or `root/"target"`.
-  - `fingerprint`: function = `scope` of the first `trace` entry with `kind == "sink"`, else `root_causes[0]["scope"]`. Normalize the file with `\` → `/`, strip a leading `./`, keep case. Normalize the function with `strip()`, collapse whitespace, and drop one trailing `(...)` parameter list. Return `"v1:" + sha256(json.dumps([file, function, finding_kind]))`.
+  - `fingerprint`: root_func = `root_causes[0]["scope"]`; sink_func = `scope` of the first `trace` entry with `kind == "sink"`, else `""`. Normalize the file with `\` → `/`, strip a leading `./`, keep case. Normalize each function with `strip()`, collapse whitespace, and drop one trailing parameter list without nested parentheses (regex `\([^()]*\)$`, so `a(x).b(y)` → `a(x).b`). Return `"v1:" + sha256(json.dumps([file, root_func, sink_func, finding_kind]))`.
   - `primary_cwe`: the `cwe_id` of the first relation with `role == "primary"` and a non-null `cwe_id`, else `None`.
   - `embedding_text`: lines `title`, `attack_summary` (if present), `"Functions: "` + unique `root_causes[].scope` in order, and `"CWE: "` + `"; "`-joined `CWE-<id> <catalog name>` for every non-null `cwe_id` in `cwe_relations` (skip IDs missing from the catalog; omit the line if there are none).
   - `connect`: `mkdir(parents=True, exist_ok=True)`, `sqlite3.connect`, `PRAGMA journal_mode=WAL`, `PRAGMA busy_timeout=5000`, `PRAGMA foreign_keys=ON`. When `user_version == 0`, create the schema below and set `user_version = 1`; when it is greater than `SCHEMA_VERSION`, raise `TriageError`. Then, if the `cwe` table's `catalog_version` differs from `catalog.version` (default `load_catalog()`), replace all `cwe` rows in one transaction (`parents`/`children` stored as JSON text).
@@ -307,7 +307,9 @@ git commit -m "feat(triage): index completed runs and add/withdraw/list accepted
 - Consumes: Task 2's `add_mark` (with `marked_at=` and `imported=True`), `index_run`, `list_marks`.
 - Produces:
   - `EXPORT_SCHEMA = "vulnops.triage-export.v1"`
-  - `import_marks(con, document: dict) -> dict` → `{"imported": [mark_id, ...], "merged": [mark_id, ...]}`. Raises `TriageError` listing every problem; on error nothing is written.
+  - `import_marks(con, document: dict) -> dict` → `{"imported": [mark_id, ...], "merged": [mark_id, ...], "withdrawn": [mark_id, ...], "skipped": ["marks[i]", ...]}`. Raises `TriageError` listing every problem (including a `withdrawn_at` that is neither a string nor null); on error nothing is written. All writes happen in one transaction. Per item, keyed by the indexed finding's `(application, fingerprint)`; timestamps compare as ISO-8601 UTC `Z` strings:
+    - `withdrawn_at` non-null: if an active mark exists with `marked_at <= withdrawn_at`, it is withdrawn with that `withdrawn_at` and its `mark_id` is listed under `withdrawn`. Otherwise nothing happens.
+    - `withdrawn_at` null: if there is no active mark but a withdrawn mark whose `withdrawn_at` is later than the item's `marked_at`, no mark is created and `"marks[i]"` is listed under `skipped`. Otherwise a new mark is created (`imported`) or the existing active mark is reported (`merged`).
   - CLI `import <file.json> [--run <scan_base>]...` (indexes the given runs first, then imports). Prints the result object.
   - Export file shape (plan 3's browser writer must produce exactly this):
 
@@ -377,7 +379,7 @@ Expected: the 5 new tests FAIL (no `import_marks`); 13 earlier pass.
     - an empty reason;
     - an origin not in `finding`;
     - an exported fingerprint that differs from the indexed row's.
-  - Items with a non-null `withdrawn_at` are validated but not imported: a withdrawal in the browser means "not accepted".
+  - Items with a non-null `withdrawn_at` follow the withdrawal rule in the Interfaces block above; a newer local withdrawal makes an import `skipped`.
   - If any problem was found, raise one `TriageError` joining all of them.
   - Otherwise, in a single transaction (`with con:`), call the insert path of `add_mark(..., marked_at=item["marked_at"], imported=True)` for each item. Collect `created` IDs into `imported` and existing ones into `merged`. Factor `add_mark`'s insert so it doesn't commit mid-transaction (one private `_add_mark(con, …)` used by both).
   - CLI `import`: read the file as JSON (malformed JSON → `TriageError`), run `index_run` for each `--run`, then `import_marks`.

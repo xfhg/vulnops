@@ -188,7 +188,7 @@ def test_import_creates_imported_marks_preserving_marked_at(tmp_path):
     con = connect(tmp_path / "t.db"); index_run(con, scan(tmp_path, [finding()]))
     out = import_marks(con, export(item()))
     [m] = list_marks(con, "shop")
-    assert out == {"imported": [m["mark_id"]], "merged": []}
+    assert out == {"imported": [m["mark_id"]], "merged": [], "withdrawn": [], "skipped": []}
     assert m["imported_from_export"] is True and m["marked_at"] == "2026-11-20T09:00:00Z"
 
 def test_import_merges_duplicates_by_fingerprint(tmp_path):
@@ -197,7 +197,7 @@ def test_import_merges_duplicates_by_fingerprint(tmp_path):
     index_run(con, scan(tmp_path / "b", [finding(root_causes=[{**finding()["root_causes"][0], "line": 80}])], run_id="run-2"))
     existing = add_mark(con, "run-1", "F-001", "local")["mark"]["mark_id"]
     out = import_marks(con, export(item(), item(origin_run_id="run-2")))   # same fingerprint, two runs
-    assert out == {"imported": [], "merged": [existing, existing]}
+    assert out == {"imported": [], "merged": [existing, existing], "withdrawn": [], "skipped": []}
     assert len(list_marks(con, include_withdrawn=True)) == 1
 
 def test_import_rejects_fingerprint_mismatch_and_unknown_origin(tmp_path):
@@ -212,7 +212,7 @@ def test_import_rejects_wrong_schema_and_skips_withdrawn(tmp_path):
     con = connect(tmp_path / "t.db"); index_run(con, scan(tmp_path, [finding()]))
     for doc in ({"schema": "other", "marks": []}, {"schema": "vulnops.triage-export.v1"}, []):
         with pytest.raises(TriageError): import_marks(con, doc)
-    assert import_marks(con, export(item(withdrawn_at="2026-11-21T00:00:00Z"))) == {"imported": [], "merged": []}
+    assert import_marks(con, export(item(withdrawn_at="2026-11-21T00:00:00Z"))) == {"imported": [], "merged": [], "withdrawn": [], "skipped": []}
 
 def test_cli_import_indexes_runs_first(tmp_path):
     base = scan(tmp_path, [finding()]); db = tmp_path / "t.db"; f = tmp_path / "marks.json"
@@ -227,3 +227,80 @@ def test_cli_import_indexes_runs_first(tmp_path):
     for target in (f, tmp_path / "missing.json"):
         bad = run("import", str(target))
         assert bad.returncode == 1 and "error" in json.loads(bad.stdout)
+
+
+# --- final-review fix wave ---
+
+def test_fingerprint_separates_root_causes_sharing_a_sink():
+    a = finding()
+    b = finding(root_causes=[{**a["root_causes"][0], "line": 120, "scope": "render_note"}])
+    assert fingerprint(a) != fingerprint(b)
+
+
+def test_fingerprint_strips_only_the_last_call_signature():
+    legacy = lambda scope: finding(trace=[], root_causes=[{**finding()["root_causes"][0], "scope": scope}])
+    assert fingerprint(legacy("a(x).b(y)")) == fingerprint(legacy("a(x).b"))
+    assert fingerprint(legacy("a(x).b(y)")) != fingerprint(legacy("a"))
+
+
+def test_db_path_refuses_symlinked_scans_and_target_and_empty(tmp_path):
+    root = tmp_path / "root"; root.mkdir()
+    for name in ("scans", "target"):
+        (tmp_path / f"real-{name}").mkdir()
+        (root / name).symlink_to(tmp_path / f"real-{name}", target_is_directory=True)
+        with pytest.raises(TriageError): resolve_db_path(root, f"{name}/x.db")
+    with pytest.raises(TriageError): resolve_db_path(root, "")
+
+
+def test_connect_refuses_newer_schema_and_refreshes_stale_catalog(tmp_path):
+    db = tmp_path / "t.db"
+    con = connect(db); con.execute("UPDATE cwe SET catalog_version='old'"); con.commit(); con.close()
+    con = connect(db)
+    assert {r[0] for r in con.execute("SELECT DISTINCT catalog_version FROM cwe")} == {load_catalog().version}
+    con.execute("PRAGMA user_version = 2"); con.close()
+    with pytest.raises(TriageError): connect(db)
+
+
+def _cli(db, *a):
+    return subprocess.Popen([sys.executable, str(ROOT / "scripts/triage_store.py"), "--db", str(db), *a],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            env={**os.environ, "VULNOPS_CONFIG_PATH": str(ROOT / "config.toml.example")})
+
+
+def test_cli_corrupt_db_reports_json_error(tmp_path):
+    db = tmp_path / "t.db"; db.write_bytes(b"this is not a sqlite database" * 100)
+    out, err = _cli(db, "list").communicate()
+    assert json.loads(out)["error"], err
+
+
+def test_cli_concurrent_first_open_and_marks(tmp_path):
+    for i in range(3):
+        db, base = tmp_path / f"t{i}.db", scan(tmp_path / str(i), [finding()])
+        procs = [_cli(db, "list") for _ in range(4)] + [_cli(db, "mark", "--run", str(base), "--finding", "F-001",
+                                                              "--reason", "r") for _ in range(4)]
+        results = [(p.communicate(), p.returncode) for p in procs]
+        for (out, err), code in results:
+            assert code == 0, out + err
+            json.loads(out)
+        marks = [json.loads(out) for (out, _), _ in results[4:]]
+        assert sum(m["created"] for m in marks) == 1 and len({m["mark"]["mark_id"] for m in marks}) == 1
+
+
+def test_import_applies_browser_withdrawal_of_older_active_mark(tmp_path):
+    con = connect(tmp_path / "t.db"); index_run(con, scan(tmp_path, [finding()]))
+    mid = add_mark(con, "run-1", "F-001", "local", marked_at="2026-11-20T09:00:00Z")["mark"]["mark_id"]
+    late = item(withdrawn_at="2026-11-19T00:00:00Z")                       # withdrawal predates the mark: ignored
+    assert import_marks(con, export(late)) == {"imported": [], "merged": [], "withdrawn": [], "skipped": []}
+    out = import_marks(con, export(item(withdrawn_at="2026-11-21T00:00:00Z")))
+    assert out == {"imported": [], "merged": [], "withdrawn": [mid], "skipped": []}
+    [m] = list_marks(con, include_withdrawn=True)
+    assert m["withdrawn_at"] == "2026-11-21T00:00:00Z"
+
+
+def test_import_skips_marks_older_than_a_local_withdrawal(tmp_path):
+    con = connect(tmp_path / "t.db"); index_run(con, scan(tmp_path, [finding()]))
+    mid = add_mark(con, "run-1", "F-001", "local", marked_at="2026-11-10T00:00:00Z")["mark"]["mark_id"]
+    con.execute("UPDATE mark SET withdrawn_at='2026-11-22T00:00:00Z' WHERE mark_id=?", (mid,)); con.commit()
+    out = import_marks(con, export(item(), item(marked_at="2026-11-23T00:00:00Z")))
+    assert out["skipped"] == ["marks[0]"] and len(out["imported"]) == 1 and out["withdrawn"] == []
+    with pytest.raises(TriageError): import_marks(con, export(item(withdrawn_at=5)))

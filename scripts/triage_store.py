@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import sys
+import time
 import tomllib
 import uuid
 from datetime import datetime, timezone
@@ -64,9 +65,11 @@ def resolve_db_path(root: Path, explicit: str | None = None) -> Path:
             raise TriageError(f"cannot read triage config {cfg}: {exc}") from exc
     if rel is not None and not isinstance(rel, str):
         raise TriageError("[harness.triage].db_path must be a string")
+    if rel is not None and not rel.strip():
+        raise TriageError("triage db path is empty")
     path = (root / (rel or "triage/triage.db")).resolve()
     for banned in ("scans", "target"):
-        if path.is_relative_to(root / banned):
+        if path.is_relative_to(root / banned) or path.is_relative_to((root / banned).resolve()):
             raise TriageError(f"triage db may not live inside {banned}/: {path}")
     return path
 
@@ -75,38 +78,61 @@ def connect(db_path: Path, catalog: Catalog | None = None) -> sqlite3.Connection
     catalog = catalog or load_catalog()
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(db_path)
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA busy_timeout=5000")
-    con.execute("PRAGMA foreign_keys=ON")
+    con = sqlite3.connect(db_path, timeout=5.0)
+    try:
+        for attempt in range(50):   # the first WAL switch can fail "locked" without waiting (lock-upgrade deadlock)
+            try:
+                con.execute("PRAGMA journal_mode=WAL")
+                break
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc) or attempt == 49:
+                    raise
+                time.sleep(0.1)
+        con.execute("PRAGMA foreign_keys=ON")
+        if not _current(con, db_path, catalog):
+            with con:   # first open / catalog refresh: one write transaction, re-checked under the lock
+                con.execute("BEGIN IMMEDIATE")
+                if not _current(con, db_path, catalog):
+                    _setup(con, catalog)
+    except BaseException:
+        con.close()
+        raise
+    return con
+
+
+def _current(con, db_path: Path, catalog: Catalog) -> bool:
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version > SCHEMA_VERSION:
-        con.close()
         raise TriageError(f"{db_path} has schema {version}, newer than supported {SCHEMA_VERSION}")
-    if version == 0:
-        con.executescript(SCHEMA + f"PRAGMA user_version = {SCHEMA_VERSION};")
-    stored = con.execute("SELECT catalog_version FROM cwe LIMIT 1").fetchone()
-    if stored is None or stored[0] != catalog.version:
-        with con:
-            con.execute("DELETE FROM cwe")
-            con.executemany(
-                "INSERT INTO cwe VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                [(int(k), catalog.version, e["kind"], e["name"], e.get("abstraction"), e.get("status"),
-                  e.get("mapping_usage"), int(bool(e.get("in_view_1003"))), json.dumps(e.get("parents", [])),
-                  json.dumps(e.get("children", [])), e.get("description"), e.get("extended_description"),
-                  e["embedding_text"]) for k, e in catalog.data["entries"].items()])
-    return con
+    return version == SCHEMA_VERSION and con.execute(
+        "SELECT catalog_version FROM cwe LIMIT 1").fetchone() == (catalog.version,)
+
+
+def _setup(con, catalog: Catalog) -> None:
+    if con.execute("PRAGMA user_version").fetchone()[0] == 0:
+        for stmt in filter(str.strip, SCHEMA.split(";\n")):   # not executescript: it commits implicitly
+            con.execute(stmt)
+        con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    con.execute("DELETE FROM cwe")
+    con.executemany(
+        "INSERT INTO cwe VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [(int(k), catalog.version, e["kind"], e["name"], e.get("abstraction"), e.get("status"),
+          e.get("mapping_usage"), int(bool(e.get("in_view_1003"))), json.dumps(e.get("parents", [])),
+          json.dumps(e.get("children", [])), e.get("description"), e.get("extended_description"),
+          e["embedding_text"]) for k, e in catalog.data["entries"].items()])
+
+
+def _func(scope: str) -> str:
+    return re.sub(r"\([^()]*\)$", "", " ".join(scope.split())).strip()
 
 
 def fingerprint(finding: dict) -> str:
     root = finding["root_causes"][0]
     sink = next((t for t in finding.get("trace") or [] if t.get("kind") == "sink"), None)
-    func = (sink or root)["scope"]
-    func = re.sub(r"\(.*\)$", "", " ".join(func.split())).strip()
     file = root["file"].replace("\\", "/")
     if file.startswith("./"):
         file = file[2:]
-    payload = json.dumps([file, func, finding["finding_kind"]])
+    payload = json.dumps([file, _func(root["scope"]), _func(sink["scope"]) if sink else "", finding["finding_kind"]])
     return f"{FINGERPRINT_VERSION}:" + hashlib.sha256(payload.encode()).hexdigest()
 
 
@@ -194,6 +220,7 @@ def _add_mark(con, run_id: str, finding_id: str, reason: str, marked_at: str | N
 def add_mark(con, run_id: str, finding_id: str, reason: str, *, marked_at: str | None = None,
              imported: bool = False) -> dict:
     with con:
+        con.execute("BEGIN IMMEDIATE")   # the active-mark check and the insert share one write lock
         return _add_mark(con, run_id, finding_id, reason, marked_at, imported)
 
 
@@ -207,21 +234,38 @@ def import_marks(con, document: dict) -> dict:
         if not isinstance(m, dict) or any(not isinstance(m.get(k), str) for k in fields):
             problems.append(f"marks[{i}]: needs string {', '.join(fields)}")
             continue
-        row = con.execute("SELECT fingerprint FROM finding WHERE run_id=? AND finding_id=?",
+        if not isinstance(m.get("withdrawn_at"), (str, type(None))):
+            problems.append(f"marks[{i}]: withdrawn_at must be a string or null")
+        row = con.execute("SELECT application, fingerprint FROM finding WHERE run_id=? AND finding_id=?",
                           (m["origin_run_id"], m["origin_finding_id"])).fetchone()
         if not m["reason"].strip():
             problems.append(f"marks[{i}]: empty reason")
         if row is None:
             problems.append(f"marks[{i}]: {m['origin_finding_id']} of run {m['origin_run_id']} is not indexed")
-        elif row[0] != m["fingerprint"]:
+        elif row[1] != m["fingerprint"]:
             problems.append(f"marks[{i}]: fingerprint differs from the indexed finding")
-        if m.get("withdrawn_at") is None:  # a browser withdrawal means "not accepted": nothing to import
-            todo.append(m)
+        else:
+            todo.append((i, row, m))
     if problems:
         raise TriageError("; ".join(problems))
-    out = {"imported": [], "merged": []}
+    # ponytail: timestamps compare as ISO-8601 UTC "Z" strings, as both _now() and the browser export write them
+    out = {"imported": [], "merged": [], "withdrawn": [], "skipped": []}
     with con:
-        for m in todo:
+        con.execute("BEGIN IMMEDIATE")
+        for i, key, m in todo:
+            active = con.execute("SELECT mark_id, marked_at FROM mark WHERE application=? AND fingerprint=?"
+                                 " AND withdrawn_at IS NULL", key).fetchone()
+            if m.get("withdrawn_at") is not None:   # browser withdrawal: withdraw an older active mark, if any
+                if active and active[1] <= m["withdrawn_at"]:
+                    con.execute("UPDATE mark SET withdrawn_at=? WHERE mark_id=?", (m["withdrawn_at"], active[0]))
+                    out["withdrawn"].append(active[0])
+                continue
+            if active is None:
+                last = con.execute("SELECT max(withdrawn_at) FROM mark WHERE application=? AND fingerprint=?",
+                                   key).fetchone()[0]
+                if last is not None and last > m["marked_at"]:   # withdrawn here after the browser marked it
+                    out["skipped"].append(f"marks[{i}]")
+                    continue
             r = _add_mark(con, m["origin_run_id"], m["origin_finding_id"], m["reason"], m["marked_at"], True)
             out["imported" if r["created"] else "merged"].append(r["mark"]["mark_id"])
     return out
@@ -280,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
             out = withdraw_mark(con, a.mark_id)
         else:
             out = {"marks": list_marks(con, a.application, include_withdrawn=a.all)}
-    except TriageError as exc:
+    except (TriageError, sqlite3.Error) as exc:
         print(json.dumps({"error": str(exc)}))
         return 1
     print(json.dumps(out))

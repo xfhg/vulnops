@@ -6,6 +6,8 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '..
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from '../../components/ui/trace';
 import { human } from '../../app/state';
 import { DetailSection, EvidenceList, NarrativeList, RawDisclosure, SourceLocations } from './DossierPrimitives';
+import { cweRelations } from '../../domain/cwe';
+import { CweRelationsPanel } from './CweRelations';
 import './summary-panel.css';
 
 function recorded(value: unknown, empty = 'Not recorded.'): string {
@@ -63,7 +65,7 @@ function ComponentRecord({ component, runId, onEvidence }: { component: RawCompo
   </div>;
 }
 
-export default function SummaryPanel({ finding, onEvidence }: { finding: FindingRecord; onEvidence: EvidenceHandler }) {
+export default function SummaryPanel({ finding, onEvidence, accepted = false }: { finding: FindingRecord; onEvidence: EvidenceHandler; accepted?: boolean }) {
   const raw = finding.raw;
   const attacker = raw.attacker;
   const components = raw.affected_components ?? [];
@@ -96,6 +98,8 @@ export default function SummaryPanel({ finding, onEvidence }: { finding: Finding
       </ExplanationRow>
       </ul></Trace>
     </DetailSection>
+
+    {cweRelations(raw).length > 0 && <DetailSection title="Weaknesses (CWE)"><CweRelationsPanel relations={cweRelations(raw)} accepted={accepted} /></DetailSection>}
 
     {raw.closure_rationale != null && <DetailSection title="Assessment conclusion"><NarrativeList value={raw.closure_rationale} /></DetailSection>}
 

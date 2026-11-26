@@ -4,6 +4,7 @@ import type { FindingRecord } from '../../domain/types';
 import { dateLabel, human } from '../../app/state';
 import { Badge, Button } from '../../components/ui';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../../components/ui/data-display';
+import { CweBadges } from './CweRelations';
 import './finding-header.css';
 
 export default function FindingHeader({ finding, onRepair, onReproduce }: { finding: FindingRecord; onRepair?: () => void; onReproduce?: () => void }) {
@@ -31,6 +32,7 @@ export default function FindingHeader({ finding, onRepair, onReproduce }: { find
           <Badge tone={finding.cohort === 'confirmed' ? 'neutral' : 'amber'}>{human(finding.cohort)}</Badge>
           {finding.classification && <Badge>{human(finding.classification)}</Badge>}
           {finding.origin === 'historical' && <Badge>Historical</Badge>}
+          <CweBadges ids={finding.cwes} />
         </div>
         <h1>{finding.title}</h1>
         <div className="finding-summary">

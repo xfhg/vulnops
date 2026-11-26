@@ -1,0 +1,264 @@
+{
+  "vectors": [
+    {
+      "finding": {
+        "root_causes": [
+          {
+            "file": "src/a.py",
+            "scope": "approve"
+          }
+        ],
+        "trace": [
+          {
+            "kind": "entrypoint",
+            "scope": "handler"
+          },
+          {
+            "kind": "sink",
+            "scope": "commit(x)"
+          }
+        ],
+        "finding_kind": "code"
+      },
+      "fingerprint": "v1:7ab88e810477a5fa88374c62ed7d84af7db9ab39dd844c11f479403afb95be81"
+    },
+    {
+      "finding": {
+        "root_causes": [
+          {
+            "file": "src/a.py",
+            "scope": "créer_commande"
+          }
+        ],
+        "trace": [
+          {
+            "kind": "entrypoint",
+            "scope": "handler"
+          },
+          {
+            "kind": "sink",
+            "scope": "commit(x)"
+          }
+        ],
+        "finding_kind": "code"
+      },
+      "fingerprint": "v1:40116e909ddba46d2ea9c9e9dde43db89173203c62a59837eed2eff37d841370"
+    },
+    {
+      "finding": {
+        "root_causes": [
+          {
+            "file": "src/😀.py",
+            "scope": "approve"
+          }
+        ],
+        "trace": [
+          {
+            "kind": "entrypoint",
+            "scope": "handler"
+          },
+          {
+            "kind": "sink",
+            "scope": "commit(x)"
+          }
+        ],
+        "finding_kind": "code"
+      },
+      "fingerprint": "v1:06146e317f60a7b9e93dea0bb41f2a42eb2bc301a4f489eca8d85107b268860e"
+    },
+    {
+      "finding": {
+        "root_causes": [
+          {
+            "file": ".\\src\\a.py",
+            "scope": "approve"
+          }
+        ],
+        "trace": [
+          {
+            "kind": "entrypoint",
+            "scope": "handler"
+          },
+          {
+            "kind": "sink",
+            "scope": "commit(x)"
+          }
+        ],
+        "finding_kind": "code"
+      },
+      "fingerprint": "v1:7ab88e810477a5fa88374c62ed7d84af7db9ab39dd844c11f479403afb95be81"
+    },
+    {
+      "finding": {
+        "root_causes": [
+          {
+            "file": "./src/a.py",
+            "scope": "approve"
+          }
+        ],
+        "trace": [
+          {
+            "kind": "entrypoint",
+            "scope": "handler"
+          },
+          {
+            "kind": "sink",
+            "scope": "commit(x)"
+          }
+        ],
+        "finding_kind": "code"
+      },
+      "fingerprint": "v1:7ab88e810477a5fa88374c62ed7d84af7db9ab39dd844c11f479403afb95be81"
+    },
+    {
+      "finding": {
+        "root_causes": [
+          {
+            "file": "src/a.py",
+            "scope": "a(x).b(y)"
+          }
+        ],
+        "trace": [
+          {
+            "kind": "entrypoint",
+            "scope": "handler"
+          },
+          {
+            "kind": "sink",
+            "scope": "a(x).b(y)"
+          }
+        ],
+        "finding_kind": "code"
+      },
+      "fingerprint": "v1:52c093e8ffe7a5fc78e43273c061a87ac252937784aaeb111b63a7aca482c1f0"
+    },
+    {
+      "finding": {
+        "root_causes": [
+          {
+            "file": "src/a.py",
+            "scope": "(x)"
+          }
+        ],
+        "trace": [
+          {
+            "kind": "entrypoint",
+            "scope": "handler"
+          },
+          {
+            "kind": "sink",
+            "scope": "(x)"
+          }
+        ],
+        "finding_kind": "code"
+      },
+      "fingerprint": "v1:ddecef5195cfac9662a06f646fdfdf3c29c3930ac9581cfa0a55ee9f498f7adb"
+    },
+    {
+      "finding": {
+        "root_causes": [
+          {
+            "file": "src/a.py",
+            "scope": "a\t b c  d"
+          }
+        ],
+        "trace": [
+          {
+            "kind": "entrypoint",
+            "scope": "handler"
+          },
+          {
+            "kind": "sink",
+            "scope": " run \t  it  (x) "
+          }
+        ],
+        "finding_kind": "code"
+      },
+      "fingerprint": "v1:1374aca6e6573e524b61b440c1e72280d9c428ea0776ab131b48e8d173b0ed40"
+    },
+    {
+      "finding": {
+        "root_causes": [
+          {
+            "file": "src/a.py",
+            "scope": "approve"
+          }
+        ],
+        "trace": [
+          {
+            "kind": "entrypoint",
+            "scope": "handler"
+          }
+        ],
+        "finding_kind": "code"
+      },
+      "fingerprint": "v1:4650553b95803f5b3256c1b4d8a09776ce5998f975ff609a9963fd089032b6b8"
+    },
+    {
+      "finding": {
+        "root_causes": [
+          {
+            "file": "src/a.py",
+            "scope": "approve"
+          }
+        ],
+        "trace": [
+          {
+            "kind": "entrypoint",
+            "scope": "handler"
+          },
+          {
+            "kind": "sink",
+            "scope": "commit(x)"
+          }
+        ],
+        "finding_kind": "dependency"
+      },
+      "fingerprint": "v1:19fc137af0d7261b5b4d2a2548abfe76e94444f838ee2b0894cfc09795ade9d2"
+    },
+    {
+      "finding": {
+        "root_causes": [
+          {
+            "file": "src/a.py",
+            "scope": "approve"
+          }
+        ],
+        "trace": [
+          {
+            "kind": "entrypoint",
+            "scope": "handler"
+          },
+          {
+            "kind": "sink",
+            "scope": "commit(x)"
+          }
+        ],
+        "finding_kind": "secret"
+      },
+      "fingerprint": "v1:9e9a465fed5c9901c043531234d9aa549143285439e54f9b6f1989890e27e2e5"
+    },
+    {
+      "finding": {
+        "root_causes": [
+          {
+            "file": "src/a.py",
+            "scope": "approve"
+          }
+        ],
+        "trace": [
+          {
+            "kind": "entrypoint",
+            "scope": "handler"
+          },
+          {
+            "kind": "sink",
+            "scope": "commit(x)"
+          }
+        ],
+        "finding_kind": "chain"
+      },
+      "fingerprint": "v1:fa61937ff2f2c928609f44bff04f25e1f86635d783d00adec2aa3b52251f7a42"
+    }
+  ]
+}

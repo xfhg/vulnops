@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from cwe_catalog import load_catalog  # noqa: E402
 from triage_store import (TriageError, add_mark, connect, embedding_text, fingerprint,  # noqa: E402
-                          import_marks, index_run, list_marks, primary_cwe, resolve_db_path, withdraw_mark)
+                          import_marks, index_run, list_marks, primary_cwe, resolve_db_path, status, withdraw_mark)
 
 
 def finding(**over):
@@ -304,3 +304,38 @@ def test_import_skips_marks_older_than_a_local_withdrawal(tmp_path):
     out = import_marks(con, export(item(), item(marked_at="2026-11-23T00:00:00Z")))
     assert out["skipped"] == ["marks[0]"] and len(out["imported"]) == 1 and out["withdrawn"] == []
     with pytest.raises(TriageError): import_marks(con, export(item(withdrawn_at=5)))
+
+
+VECTORS = ROOT / "stake/tests/fixtures/fingerprint-vectors.json"
+
+
+def test_status_reports_fingerprints_and_cross_run_marks(tmp_path):
+    con = connect(tmp_path / "t.db")
+    a = scan(tmp_path / "a", [finding()], run_id="run-1")
+    b = scan(tmp_path / "b", [finding(root_causes=[{**finding()["root_causes"][0], "line": 99}]), finding(id="F-002", finding_kind="secret")], run_id="run-2")
+    index_run(con, a); mark = add_mark(con, "run-1", "F-001", "accepted")["mark"]
+    out = status(con, [b])
+    assert [(e["run_id"], e["finding_id"]) for e in out["findings"]] == [("run-2", "F-001"), ("run-2", "F-002")]
+    assert out["findings"][0]["mark"] == mark and out["findings"][1]["mark"] is None
+    assert out["findings"][0]["fingerprint"] == fingerprint(finding()) and out["findings"][0]["application"] == "shop"
+
+
+def test_cli_status_and_import_from_stdin(tmp_path):
+    base = scan(tmp_path, [finding()]); db = tmp_path / "t.db"
+    doc = {"schema": "vulnops.triage-export.v1", "exported_at": "2026-11-26T10:00:00Z", "marks": [
+        {"origin_run_id": "run-1", "origin_finding_id": "F-001", "fingerprint": fingerprint(finding()),
+         "reason": "risk board", "marked_at": "2026-11-20T09:00:00Z", "withdrawn_at": None}]}
+    cli = lambda *a, stdin=None: subprocess.run([sys.executable, str(ROOT / "scripts/triage_store.py"), "--db", str(db), *a],
+        input=stdin, capture_output=True, text=True, env={**os.environ, "VULNOPS_CONFIG_PATH": str(ROOT / "config.toml.example")})
+    r = cli("import", "-", "--run", str(base), stdin=json.dumps(doc))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(json.loads(r.stdout)["imported"]) == 1
+    s = json.loads(cli("status", "--run", str(base)).stdout)
+    assert s["findings"][0]["mark"]["reason"] == "risk board"
+
+
+def test_fingerprint_vectors_match_committed_file():
+    vectors = json.loads(VECTORS.read_text(encoding="utf-8"))["vectors"]
+    assert len(vectors) >= 8
+    for v in vectors:
+        assert fingerprint(v["finding"]) == v["fingerprint"], v["finding"]

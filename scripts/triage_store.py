@@ -292,6 +292,21 @@ def list_marks(con, application: str | None = None, *, include_withdrawn: bool =
     return [_mark(r) for r in rows]
 
 
+def status(con, scan_bases: list[Path]) -> dict:
+    run_ids = [index_run(con, Path(b))["run_id"] for b in scan_bases]
+    rows = con.execute(
+        f"SELECT run_id, finding_id, application, fingerprint FROM finding WHERE run_id IN ({','.join('?' * len(run_ids))}) "
+        "ORDER BY run_id, finding_id", run_ids).fetchall() if run_ids else []
+    cols = ",".join(_MARK_COLS)
+    out = []
+    for run_id, finding_id, application, fp in rows:
+        m = con.execute(f"SELECT {cols} FROM mark WHERE application=? AND fingerprint=? AND withdrawn_at IS NULL",
+                        (application, fp)).fetchone()
+        out.append({"run_id": run_id, "finding_id": finding_id, "application": application,
+                    "fingerprint": fp, "mark": _mark(m) if m else None})
+    return {"findings": out}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--db")
@@ -301,6 +316,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--run", required=True); p.add_argument("--finding", required=True); p.add_argument("--reason", required=True)
     p = sub.add_parser("import")
     p.add_argument("file"); p.add_argument("--run", action="append", default=[])
+    sub.add_parser("status").add_argument("--run", action="append", required=True)
     sub.add_parser("withdraw").add_argument("mark_id")
     p = sub.add_parser("list")
     p.add_argument("--application"); p.add_argument("--all", action="store_true")
@@ -314,12 +330,15 @@ def main(argv: list[str] | None = None) -> int:
             out = add_mark(con, run["run_id"], a.finding, a.reason)
         elif a.cmd == "import":
             try:
-                document = json.loads(Path(a.file).read_text(encoding="utf-8"))
+                text = sys.stdin.read() if a.file == "-" else Path(a.file).read_text(encoding="utf-8")
+                document = json.loads(text)
             except (OSError, ValueError) as exc:
                 raise TriageError(f"cannot read marks file {a.file}: {exc}") from exc
             for b in a.run:
                 index_run(con, Path(b))
             out = import_marks(con, document)
+        elif a.cmd == "status":
+            out = status(con, [Path(b) for b in a.run])
         elif a.cmd == "withdraw":
             out = withdraw_mark(con, a.mark_id)
         else:

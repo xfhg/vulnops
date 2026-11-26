@@ -15,13 +15,19 @@ export interface ArchiveState {
 export interface ArchiveSourcesProps {
   state: ArchiveState; onImport(file: File, generation: string): Promise<void>;
   onRemove(generation: string): Promise<void>; onCancel(): void;
+  markCount?: number; onExportMarks?(): Promise<Blob>;
+}
+async function downloadMarks(blob: Blob) {
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = `vulnops-accepted-risk-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
 }
 export const archiveSize = (bytes: number) => bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KiB` : `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 export function importLabel(state: ArchiveState) {
   return state.progress?.phase === 'saving' ? 'Saving assessment…' : state.progress?.phase === 'validating' ? 'Validating reports…' : state.progress ? 'Reading archive…' : state.phase === 'restoring' ? 'Restoring assessment…' : '';
 }
 
-export function ArchiveSourceForm({ state, onImport, onRemove, onCancel, initialFiles }: ArchiveSourcesProps & { initialFiles?: File[] }) {
+export function ArchiveSourceForm({ state, onImport, onRemove, onCancel, initialFiles, markCount, onExportMarks }: ArchiveSourcesProps & { initialFiles?: File[] }) {
   const [file, setFile] = useState<File | null>(null);
   const [generation, setGeneration] = useState(state.generation);
   const [error, setError] = useState('');
@@ -69,6 +75,7 @@ export function ArchiveSourceForm({ state, onImport, onRemove, onCancel, initial
         <Button type="submit" disabled={!file || busy || stale}><Upload size={16}/>{state.archive ? 'Replace assessment' : 'Load assessment'}</Button>
       </div>
     </form>
+    {onExportMarks && <section aria-label="Accepted-risk marks" className="archive-remove"><div><strong>Accepted-risk marks</strong><p>{markCount ?? 0} active</p></div><Button variant="outline" onClick={() => void operation(async () => downloadMarks(await onExportMarks()))}>Export marks</Button></section>}
     {(state.archive || state.phase === 'recovery') && <div className="archive-remove"><div><strong>Remove local assessment</strong><p>Clear this site’s saved reports from this browser.</p></div><Button variant="outline" disabled={busy || stale} onClick={() => void operation(() => onRemove(generation))}><Trash2 size={16}/>Remove local assessment</Button></div>}
   </div>;
 }

@@ -5,7 +5,8 @@ import { MotionConfig } from 'motion/react';
 import { filterFindings } from '../domain';
 import type { FindingSummary, FindingRecord, FindingFilters } from '../domain/types';
 import { browserMode } from '../data/runtime-mode';
-import { httpTriage, canMark, entryKey } from '../data/triage';
+import { httpTriage, canMark, entryKey, type TriageSource } from '../data/triage';
+import { BrowserTriageStore } from '../data/triage-browser';
 import { useTriage } from './useTriage';
 import { useRoute, routeHref, ApiError, human, type View } from './state';
 import { Button, Badge, Drawer, Empty, Loading } from '../components/ui';
@@ -39,7 +40,7 @@ export default function App() {
   const initialGeneration = useRef<string | null>(null);
   const generationRef = useRef('');
   generationRef.current = runtime.workspace?.generation ?? '';
-  const triageSource = useMemo(() => browserMode ? null : httpTriage(() => generationRef.current), []);
+  const triageSource = useMemo<TriageSource>(() => browserMode ? new BrowserTriageStore() : httpTriage(() => generationRef.current), []);
   const triage = useTriage(triageSource, runtime.workspace?.generation ?? null);
   if (runtime.workspace && !initialGeneration.current) initialGeneration.current = runtime.workspace.generation;
   // Bootstrap fills the existing shell so early keyboard focus is retained.
@@ -58,7 +59,7 @@ export default function App() {
   }, [runtime.ownCompletion]);
   return <>
     {runtime.browser && !runtime.workspace?.assessments.length ? <EmptyBrowserWorkspace state={runtime.browser} onSettings={openSettings} onDrop={files => { setDroppedFiles(files); setSettingsOpen(true); }} /> : <WorkspaceApplication key={reportLifetime} runtime={runtime} onSettings={openSettings} triage={triageSource ? triage : null} />}
-    {runtime.browser && <ArchiveSourcesSheet open={settingsOpen} onOpenChange={setSettingsOpen} state={runtime.browser} initialFiles={droppedFiles} onImport={runtime.importArchive} onRemove={runtime.removeArchive} onCancel={runtime.cancelImport} />}
+    {runtime.browser && <ArchiveSourcesSheet open={settingsOpen} onOpenChange={setSettingsOpen} state={runtime.browser} initialFiles={droppedFiles} onImport={runtime.importArchive} onRemove={runtime.removeArchive} onCancel={runtime.cancelImport} markCount={triage.marks.size} onExportMarks={triageSource!.exportMarks} />}
     {runtime.sources && <ReportSourcesSheet open={settingsOpen} onOpenChange={setSettingsOpen} state={runtime.sources} busy={runtime.busy} onLoad={runtime.loadSources} onImportMarks={triageSource ? async doc => { const r = await triageSource.importMarks!(doc); triage.refresh(); return r; } : undefined} />}
   </>;
 }

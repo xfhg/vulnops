@@ -122,6 +122,11 @@ def test_index_run_rejects_missing_or_malformed_report(tmp_path):
     with pytest.raises(TriageError): index_run(con, bad)
     with pytest.raises(TriageError, match="run-1.*F-001"):
         index_run(con, scan(tmp_path, [finding(root_causes=[])]))
+    noscope = [{"file": "a.py", "line": 1, "mechanism": "m"}]      # sink supplies fingerprint scope; embedding needs rc scope
+    with pytest.raises(TriageError, match="run-2.*F-001"):
+        index_run(con, scan(tmp_path, [finding(root_causes=noscope)], run_id="run-2"))
+    with pytest.raises(TriageError, match="run-3.*F-001"):
+        index_run(con, scan(tmp_path, [finding(root_causes=["x"])], run_id="run-3"))
 
 
 def test_mark_requires_indexed_finding_and_reason(tmp_path):

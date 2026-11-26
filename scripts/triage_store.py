@@ -153,11 +153,10 @@ def index_run(con: sqlite3.Connection, scan_base: Path, catalog: Catalog | None 
         if not isinstance(fid, str) or any(k not in f for k in ("title", "finding_kind", "root_causes")):
             raise TriageError(f"malformed finding {fid!r} in run {run_id} ({path})")
         try:
-            fp = fingerprint(f)
+            rows.append((run_id, fid, app, fingerprint(f), f["finding_kind"], primary_cwe(f), f["title"],
+                         embedding_text(f, catalog), json.dumps(f.get("cwe_relations") or []), now))
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
-            raise TriageError(f"run {run_id} finding {fid} cannot be fingerprinted: {exc!r}") from exc
-        rows.append((run_id, fid, app, fp, f["finding_kind"], primary_cwe(f), f["title"],
-                     embedding_text(f, catalog), json.dumps(f.get("cwe_relations") or []), now))
+            raise TriageError(f"run {run_id} finding {fid} cannot be indexed: {exc!r}") from exc
     with con:
         con.executemany("INSERT OR REPLACE INTO finding VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
     return {"run_id": run_id, "application": app, "indexed": len(rows)}

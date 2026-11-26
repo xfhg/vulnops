@@ -53,8 +53,12 @@ def resolve_db_path(root: Path, explicit: str | None = None) -> Path:
         cfg = Path(os.environ.get("VULNOPS_CONFIG_PATH") or root / "config.toml")
         try:
             rel = tomllib.loads(cfg.read_text(encoding="utf-8")).get("harness", {}).get("triage", {}).get("db_path")
-        except (OSError, tomllib.TOMLDecodeError):
+        except FileNotFoundError:
             rel = None
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            raise TriageError(f"cannot read triage config {cfg}: {exc}") from exc
+    if rel is not None and not isinstance(rel, str):
+        raise TriageError("[harness.triage].db_path must be a string")
     path = (root / (rel or "triage/triage.db")).resolve()
     for banned in ("scans", "target"):
         if path.is_relative_to(root / banned):

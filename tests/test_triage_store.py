@@ -63,9 +63,27 @@ def test_connect_creates_schema_wal_and_cwe_table(tmp_path):
     con.close(); connect(tmp_path / "triage" / "triage.db").close()   # reopening is idempotent
 
 
-def test_db_path_refuses_scans_and_target(tmp_path):
+def test_db_path_refuses_scans_and_target(tmp_path, monkeypatch):
+    monkeypatch.setenv("VULNOPS_CONFIG_PATH", str(tmp_path / "missing.toml"))
     assert resolve_db_path(tmp_path) == tmp_path / "triage" / "triage.db"
     assert resolve_db_path(tmp_path, "elsewhere/t.db") == tmp_path / "elsewhere" / "t.db"
     for bad in ("scans/run/t.db", "target/t.db", "triage/../scans/t.db"):
         with pytest.raises(TriageError): resolve_db_path(tmp_path, bad)
     assert not (tmp_path / "scans").exists()
+
+
+def _cfg(tmp_path, monkeypatch, text):
+    cfg = tmp_path / "c.toml"
+    cfg.write_text(text)
+    monkeypatch.setenv("VULNOPS_CONFIG_PATH", str(cfg))
+
+
+def test_db_path_reads_config(tmp_path, monkeypatch):
+    _cfg(tmp_path, monkeypatch, '[harness.triage]\ndb_path = "elsewhere/t.db"\n')
+    assert resolve_db_path(tmp_path) == tmp_path / "elsewhere" / "t.db"
+
+
+@pytest.mark.parametrize("text", ["[harness.triage\n", "[harness.triage]\ndb_path = 5\n"])
+def test_db_path_bad_config_raises(tmp_path, monkeypatch, text):
+    _cfg(tmp_path, monkeypatch, text)
+    with pytest.raises(TriageError): resolve_db_path(tmp_path)

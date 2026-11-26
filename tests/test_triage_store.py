@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from cwe_catalog import load_catalog  # noqa: E402
 from triage_store import (TriageError, add_mark, connect, embedding_text, fingerprint,  # noqa: E402
-                          index_run, list_marks, primary_cwe, resolve_db_path, withdraw_mark)
+                          import_marks, index_run, list_marks, primary_cwe, resolve_db_path, withdraw_mark)
 
 
 def finding(**over):
@@ -176,3 +176,54 @@ def test_cli_mark_list_withdraw_json_contract(tmp_path):
     assert json.loads(run("withdraw", mid).stdout)["withdrawn_at"]
     bad = run("mark", "--run", str(base), "--finding", "F-001", "--reason", " ")
     assert bad.returncode == 1 and "error" in json.loads(bad.stdout)
+
+
+def export(*marks): return {"schema": "vulnops.triage-export.v1", "exported_at": "2026-11-26T10:00:00Z", "marks": list(marks)}
+def item(**over):
+    i = {"origin_run_id": "run-1", "origin_finding_id": "F-001", "fingerprint": fingerprint(finding()),
+         "reason": "accepted by risk board", "marked_at": "2026-11-20T09:00:00Z", "withdrawn_at": None}
+    i.update(over); return i
+
+def test_import_creates_imported_marks_preserving_marked_at(tmp_path):
+    con = connect(tmp_path / "t.db"); index_run(con, scan(tmp_path, [finding()]))
+    out = import_marks(con, export(item()))
+    [m] = list_marks(con, "shop")
+    assert out == {"imported": [m["mark_id"]], "merged": []}
+    assert m["imported_from_export"] is True and m["marked_at"] == "2026-11-20T09:00:00Z"
+
+def test_import_merges_duplicates_by_fingerprint(tmp_path):
+    con = connect(tmp_path / "t.db")
+    index_run(con, scan(tmp_path / "a", [finding()], run_id="run-1"))
+    index_run(con, scan(tmp_path / "b", [finding(root_causes=[{**finding()["root_causes"][0], "line": 80}])], run_id="run-2"))
+    existing = add_mark(con, "run-1", "F-001", "local")["mark"]["mark_id"]
+    out = import_marks(con, export(item(), item(origin_run_id="run-2")))   # same fingerprint, two runs
+    assert out == {"imported": [], "merged": [existing, existing]}
+    assert len(list_marks(con, include_withdrawn=True)) == 1
+
+def test_import_rejects_fingerprint_mismatch_and_unknown_origin(tmp_path):
+    con = connect(tmp_path / "t.db"); index_run(con, scan(tmp_path, [finding()]))
+    with pytest.raises(TriageError) as err:
+        import_marks(con, export(item(), item(fingerprint="v1:" + "0" * 64), item(origin_finding_id="F-404"), item(reason="  ")))
+    msg = str(err.value)
+    assert "marks[1]" in msg and "marks[2]" in msg and "marks[3]" in msg and "marks[0]" not in msg
+    assert list_marks(con, include_withdrawn=True) == []                    # atomic: nothing imported
+
+def test_import_rejects_wrong_schema_and_skips_withdrawn(tmp_path):
+    con = connect(tmp_path / "t.db"); index_run(con, scan(tmp_path, [finding()]))
+    for doc in ({"schema": "other", "marks": []}, {"schema": "vulnops.triage-export.v1"}, []):
+        with pytest.raises(TriageError): import_marks(con, doc)
+    assert import_marks(con, export(item(withdrawn_at="2026-11-21T00:00:00Z"))) == {"imported": [], "merged": []}
+
+def test_cli_import_indexes_runs_first(tmp_path):
+    base = scan(tmp_path, [finding()]); db = tmp_path / "t.db"; f = tmp_path / "marks.json"
+    f.write_text(json.dumps(export(item())))
+    env = {**os.environ, "VULNOPS_CONFIG_PATH": str(ROOT / "config.toml.example")}
+    def run(*a): return subprocess.run([sys.executable, str(ROOT / "scripts/triage_store.py"), "--db", str(db), *a],
+                                       capture_output=True, text=True, env=env)
+    r = run("import", str(f), "--run", str(base))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(json.loads(r.stdout)["imported"]) == 1
+    f.write_text("{not json")
+    for target in (f, tmp_path / "missing.json"):
+        bad = run("import", str(target))
+        assert bad.returncode == 1 and "error" in json.loads(bad.stdout)

@@ -17,6 +17,7 @@ from cwe_catalog import Catalog, load_catalog
 
 SCHEMA_VERSION = 1
 FINGERPRINT_VERSION = "v1"
+EXPORT_SCHEMA = "vulnops.triage-export.v1"
 
 SCHEMA = """
 CREATE TABLE cwe (cwe_id INTEGER PRIMARY KEY, catalog_version TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,
@@ -172,8 +173,7 @@ def _mark(row) -> dict:
     return m
 
 
-def add_mark(con, run_id: str, finding_id: str, reason: str, *, marked_at: str | None = None,
-             imported: bool = False) -> dict:
+def _add_mark(con, run_id: str, finding_id: str, reason: str, marked_at: str | None, imported: bool) -> dict:
     reason = (reason or "").strip()
     if not reason:
         raise TriageError("a mark needs a non-empty reason")
@@ -186,10 +186,45 @@ def add_mark(con, run_id: str, finding_id: str, reason: str, *, marked_at: str |
     if row:
         return {"mark": _mark(row), "created": False}
     mid = uuid.uuid4().hex
-    with con:
-        con.execute("INSERT INTO mark VALUES (?,?,?,?,?,'accepted_risk',?,?,?,NULL)",
-                    (mid, *f, run_id, finding_id, reason, marked_at or _now(), int(imported)))
+    con.execute("INSERT INTO mark VALUES (?,?,?,?,?,'accepted_risk',?,?,?,NULL)",
+                (mid, *f, run_id, finding_id, reason, marked_at or _now(), int(imported)))
     return {"mark": _mark(con.execute(f"SELECT {cols} FROM mark WHERE mark_id=?", (mid,)).fetchone()), "created": True}
+
+
+def add_mark(con, run_id: str, finding_id: str, reason: str, *, marked_at: str | None = None,
+             imported: bool = False) -> dict:
+    with con:
+        return _add_mark(con, run_id, finding_id, reason, marked_at, imported)
+
+
+def import_marks(con, document: dict) -> dict:
+    if not (isinstance(document, dict) and document.get("schema") == EXPORT_SCHEMA
+            and isinstance(document.get("marks"), list)):
+        raise TriageError(f"not a {EXPORT_SCHEMA} document with a marks list")
+    problems, todo = [], []
+    for i, m in enumerate(document["marks"]):
+        fields = ("origin_run_id", "origin_finding_id", "fingerprint", "reason", "marked_at")
+        if not isinstance(m, dict) or any(not isinstance(m.get(k), str) for k in fields):
+            problems.append(f"marks[{i}]: needs string {', '.join(fields)}")
+            continue
+        row = con.execute("SELECT fingerprint FROM finding WHERE run_id=? AND finding_id=?",
+                          (m["origin_run_id"], m["origin_finding_id"])).fetchone()
+        if not m["reason"].strip():
+            problems.append(f"marks[{i}]: empty reason")
+        if row is None:
+            problems.append(f"marks[{i}]: {m['origin_finding_id']} of run {m['origin_run_id']} is not indexed")
+        elif row[0] != m["fingerprint"]:
+            problems.append(f"marks[{i}]: fingerprint differs from the indexed finding")
+        if m.get("withdrawn_at") is None:  # a browser withdrawal means "not accepted": nothing to import
+            todo.append(m)
+    if problems:
+        raise TriageError("; ".join(problems))
+    out = {"imported": [], "merged": []}
+    with con:
+        for m in todo:
+            r = _add_mark(con, m["origin_run_id"], m["origin_finding_id"], m["reason"], m["marked_at"], True)
+            out["imported" if r["created"] else "merged"].append(r["mark"]["mark_id"])
+    return out
 
 
 def withdraw_mark(con, mark_id: str) -> dict:
@@ -220,6 +255,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("index").add_argument("scan_bases", nargs="+", metavar="scan_base")
     p = sub.add_parser("mark")
     p.add_argument("--run", required=True); p.add_argument("--finding", required=True); p.add_argument("--reason", required=True)
+    p = sub.add_parser("import")
+    p.add_argument("file"); p.add_argument("--run", action="append", default=[])
     sub.add_parser("withdraw").add_argument("mark_id")
     p = sub.add_parser("list")
     p.add_argument("--application"); p.add_argument("--all", action="store_true")
@@ -231,6 +268,14 @@ def main(argv: list[str] | None = None) -> int:
         elif a.cmd == "mark":
             run = index_run(con, Path(a.run))
             out = add_mark(con, run["run_id"], a.finding, a.reason)
+        elif a.cmd == "import":
+            try:
+                document = json.loads(Path(a.file).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise TriageError(f"cannot read marks file {a.file}: {exc}") from exc
+            for b in a.run:
+                index_run(con, Path(b))
+            out = import_marks(con, document)
         elif a.cmd == "withdraw":
             out = withdraw_mark(con, a.mark_id)
         else:

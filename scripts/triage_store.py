@@ -1,12 +1,16 @@
 """Persistent triage.db: CWE catalog, finding fingerprints and accepted-risk marks."""
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
 import re
 import sqlite3
+import sys
 import tomllib
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from cwe_catalog import Catalog, load_catalog
@@ -126,3 +130,118 @@ def embedding_text(finding: dict, catalog: Catalog) -> str:
     if cwes:
         lines.append("CWE: " + "; ".join(cwes))
     return "\n".join(lines)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def index_run(con: sqlite3.Connection, scan_base: Path, catalog: Catalog | None = None) -> dict:
+    catalog = catalog or load_catalog()
+    path = Path(scan_base) / "report/security-report.json"
+    try:
+        with open(path, "rb") as fh:
+            report = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise TriageError(f"cannot read report {path}: {exc}") from exc
+    if not (isinstance(report, dict) and isinstance(report.get("run_id"), str)
+            and isinstance(report.get("repository"), str) and isinstance(report.get("findings"), list)):
+        raise TriageError(f"malformed report {path}: need string run_id, string repository and findings list")
+    run_id, app, now, rows = report["run_id"], report["repository"], _now(), []
+    for f in report["findings"]:
+        fid = f.get("id") if isinstance(f, dict) else None
+        if not isinstance(fid, str) or any(k not in f for k in ("title", "finding_kind", "root_causes")):
+            raise TriageError(f"malformed finding {fid!r} in run {run_id} ({path})")
+        try:
+            fp = fingerprint(f)
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise TriageError(f"run {run_id} finding {fid} cannot be fingerprinted: {exc!r}") from exc
+        rows.append((run_id, fid, app, fp, f["finding_kind"], primary_cwe(f), f["title"],
+                     embedding_text(f, catalog), json.dumps(f.get("cwe_relations") or []), now))
+    with con:
+        con.executemany("INSERT OR REPLACE INTO finding VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
+    return {"run_id": run_id, "application": app, "indexed": len(rows)}
+
+
+_MARK_COLS = ("mark_id", "application", "fingerprint", "origin_run_id", "origin_finding_id", "status",
+              "reason", "marked_at", "imported_from_export", "withdrawn_at")
+
+
+def _mark(row) -> dict:
+    m = dict(zip(_MARK_COLS, row))
+    m["imported_from_export"] = bool(m["imported_from_export"])
+    return m
+
+
+def add_mark(con, run_id: str, finding_id: str, reason: str, *, marked_at: str | None = None,
+             imported: bool = False) -> dict:
+    reason = (reason or "").strip()
+    if not reason:
+        raise TriageError("a mark needs a non-empty reason")
+    f = con.execute("SELECT application, fingerprint FROM finding WHERE run_id=? AND finding_id=?",
+                    (run_id, finding_id)).fetchone()
+    if f is None:
+        raise TriageError(f"finding {finding_id} of run {run_id} is not indexed")
+    cols = ",".join(_MARK_COLS)
+    row = con.execute(f"SELECT {cols} FROM mark WHERE application=? AND fingerprint=? AND withdrawn_at IS NULL", f).fetchone()
+    if row:
+        return {"mark": _mark(row), "created": False}
+    mid = uuid.uuid4().hex
+    with con:
+        con.execute("INSERT INTO mark VALUES (?,?,?,?,?,'accepted_risk',?,?,?,NULL)",
+                    (mid, *f, run_id, finding_id, reason, marked_at or _now(), int(imported)))
+    return {"mark": _mark(con.execute(f"SELECT {cols} FROM mark WHERE mark_id=?", (mid,)).fetchone()), "created": True}
+
+
+def withdraw_mark(con, mark_id: str) -> dict:
+    with con:
+        n = con.execute("UPDATE mark SET withdrawn_at=? WHERE mark_id=? AND withdrawn_at IS NULL",
+                        (_now(), mark_id)).rowcount
+    row = con.execute(f"SELECT {','.join(_MARK_COLS)} FROM mark WHERE mark_id=?", (mark_id,)).fetchone()
+    if row is None:
+        raise TriageError(f"unknown mark {mark_id}")
+    if not n:
+        raise TriageError(f"mark {mark_id} is already withdrawn")
+    return _mark(row)
+
+
+def list_marks(con, application: str | None = None, *, include_withdrawn: bool = False) -> list[dict]:
+    where = [c for c, on in (("application=?", application is not None),
+                             ("withdrawn_at IS NULL", not include_withdrawn)) if on]
+    rows = con.execute(f"SELECT {','.join(_MARK_COLS)} FROM mark"
+                       + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY marked_at, mark_id",
+                       (application,) if application is not None else ()).fetchall()
+    return [_mark(r) for r in rows]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--db")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("index").add_argument("scan_bases", nargs="+", metavar="scan_base")
+    p = sub.add_parser("mark")
+    p.add_argument("--run", required=True); p.add_argument("--finding", required=True); p.add_argument("--reason", required=True)
+    sub.add_parser("withdraw").add_argument("mark_id")
+    p = sub.add_parser("list")
+    p.add_argument("--application"); p.add_argument("--all", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        con = connect(resolve_db_path(Path(__file__).resolve().parents[1], a.db))
+        if a.cmd == "index":
+            out = {"runs": [index_run(con, Path(b)) for b in a.scan_bases]}
+        elif a.cmd == "mark":
+            run = index_run(con, Path(a.run))
+            out = add_mark(con, run["run_id"], a.finding, a.reason)
+        elif a.cmd == "withdraw":
+            out = withdraw_mark(con, a.mark_id)
+        else:
+            out = {"marks": list_marks(con, a.application, include_withdrawn=a.all)}
+    except TriageError as exc:
+        print(json.dumps({"error": str(exc)}))
+        return 1
+    print(json.dumps(out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,3 +1,7 @@
+import json
+import os
+import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -7,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from cwe_catalog import load_catalog  # noqa: E402
-from triage_store import (TriageError, connect, embedding_text, fingerprint,  # noqa: E402
-                          primary_cwe, resolve_db_path)
+from triage_store import (TriageError, add_mark, connect, embedding_text, fingerprint,  # noqa: E402
+                          index_run, list_marks, primary_cwe, resolve_db_path, withdraw_mark)
 
 
 def finding(**over):
@@ -87,3 +91,83 @@ def test_db_path_reads_config(tmp_path, monkeypatch):
 def test_db_path_bad_config_raises(tmp_path, monkeypatch, text):
     _cfg(tmp_path, monkeypatch, text)
     with pytest.raises(TriageError): resolve_db_path(tmp_path)
+
+
+def scan(tmp_path, findings, run_id="run-1", application="shop"):
+    base = tmp_path / f"scan-{run_id}"
+    (base / "report").mkdir(parents=True)
+    (base / "report/security-report.json").write_text(json.dumps(
+        {"schema_version": "2.0", "run_id": run_id, "repository": application, "findings": findings}))
+    return base
+
+
+def test_index_run_reads_report_and_never_writes_into_scan(tmp_path):
+    base = scan(tmp_path, [finding(), finding(id="F-002", finding_kind="dependency")])
+    paths = lambda: sorted(base.rglob("*"))
+    before_paths, before = paths(), {p: p.read_bytes() for p in base.rglob("*") if p.is_file()}
+    con = connect(tmp_path / "t.db")
+    assert index_run(con, base) == {"run_id": "run-1", "application": "shop", "indexed": 2}
+    assert index_run(con, base)["indexed"] == 2                        # idempotent
+    assert {p: p.read_bytes() for p in base.rglob("*") if p.is_file()} == before
+    assert paths() == before_paths                                    # no new files or dirs either
+    row = con.execute("SELECT application, primary_cwe, fingerprint FROM finding WHERE finding_id='F-001'").fetchone()
+    assert row == ("shop", 639, fingerprint(finding()))
+
+
+def test_index_run_rejects_missing_or_malformed_report(tmp_path):
+    con = connect(tmp_path / "t.db")
+    with pytest.raises(TriageError): index_run(con, tmp_path / "nope")
+    bad = tmp_path / "bad"; (bad / "report").mkdir(parents=True)
+    (bad / "report/security-report.json").write_text('{"run_id": "r"}')
+    with pytest.raises(TriageError): index_run(con, bad)
+    with pytest.raises(TriageError, match="run-1.*F-001"):
+        index_run(con, scan(tmp_path, [finding(root_causes=[])]))
+
+
+def test_mark_requires_indexed_finding_and_reason(tmp_path):
+    con = connect(tmp_path / "t.db"); index_run(con, scan(tmp_path, [finding()]))
+    with pytest.raises(TriageError): add_mark(con, "run-1", "F-404", "ok")
+    for reason in ("", "   "):
+        with pytest.raises(TriageError): add_mark(con, "run-1", "F-001", reason)
+    out = add_mark(con, "run-1", "F-001", "Compensating control: WAF rule 12")
+    m = out["mark"]
+    assert out["created"] and m["status"] == "accepted_risk" and m["application"] == "shop"
+    assert m["fingerprint"] == fingerprint(finding()) and m["imported_from_export"] is False and m["withdrawn_at"] is None
+    assert set(m) == {"mark_id", "application", "fingerprint", "origin_run_id", "origin_finding_id", "status",
+                      "reason", "marked_at", "imported_from_export", "withdrawn_at"}
+
+
+def test_one_active_mark_per_fingerprint_and_withdraw(tmp_path):
+    con = connect(tmp_path / "t.db"); index_run(con, scan(tmp_path, [finding()]))
+    first = add_mark(con, "run-1", "F-001", "reason A")["mark"]
+    again = add_mark(con, "run-1", "F-001", "reason B")
+    assert again == {"mark": first, "created": False}
+    withdrawn = withdraw_mark(con, first["mark_id"])
+    assert withdrawn["withdrawn_at"] is not None
+    with pytest.raises(TriageError): withdraw_mark(con, first["mark_id"])
+    with pytest.raises(TriageError): withdraw_mark(con, "no-such-id")
+    assert add_mark(con, "run-1", "F-001", "reason C")["created"]       # re-accept after withdraw
+    assert len(list_marks(con, "shop")) == 1 and len(list_marks(con, "shop", include_withdrawn=True)) == 2
+    assert list_marks(con, "other") == []
+
+
+def test_marks_cannot_be_deleted_or_rewritten(tmp_path):
+    con = connect(tmp_path / "t.db"); index_run(con, scan(tmp_path, [finding()]))
+    mid = add_mark(con, "run-1", "F-001", "reason")["mark"]["mark_id"]
+    for sql in ("DELETE FROM mark", "UPDATE mark SET reason='x'", "UPDATE mark SET status='false_alarm'"):
+        with pytest.raises(sqlite3.DatabaseError): con.execute(sql)
+    withdraw_mark(con, mid)
+    with pytest.raises(sqlite3.DatabaseError): con.execute("UPDATE mark SET withdrawn_at=NULL")
+
+
+def test_cli_mark_list_withdraw_json_contract(tmp_path):
+    base = scan(tmp_path, [finding()]); db = tmp_path / "t.db"
+    run = lambda *a: subprocess.run([sys.executable, str(ROOT / "scripts/triage_store.py"), "--db", str(db), *a],
+                                    capture_output=True, text=True, env={**os.environ, "VULNOPS_CONFIG_PATH": str(ROOT / "config.toml.example")})
+    r = run("mark", "--run", str(base), "--finding", "F-001", "--reason", "accepted by risk board")
+    assert r.returncode == 0, r.stdout + r.stderr
+    mid = json.loads(r.stdout)["mark"]["mark_id"]
+    assert [m["mark_id"] for m in json.loads(run("list", "--application", "shop").stdout)["marks"]] == [mid]
+    assert json.loads(run("withdraw", mid).stdout)["withdrawn_at"]
+    bad = run("mark", "--run", str(base), "--finding", "F-001", "--reason", " ")
+    assert bad.returncode == 1 and "error" in json.loads(bad.stdout)

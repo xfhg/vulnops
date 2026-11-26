@@ -1324,6 +1324,7 @@ analysis and record the environment limitation.
 | `gap_graph.py`, `gap-dossier.py` | On-demand qualified navigation and protected downstream cohort allowances |
 | `empty-synthesis.py`, `finalize-synthesis.py` | Empty path and strict finding closure |
 | `finalize-verification.py` | Verifier identity, corrections, chain-step closure, final findings |
+| `triage_store.py` | Sole writer of `triage/triage.db`: CWE catalog, finding fingerprints and accepted-risk marks (withdrawn, never deleted) |
 | `render-report.py`, `render-advantage-report.py` | Sanitized current/historical/unresolved report projections |
 | `init-advantage.py`, `advantage_lifecycle.py`, native guard hooks | Fresh immutable intake, process-only task coordination and owned teardown |
 | `validate-advantage.py`, `advantage-status.sh` | Fresh `--phase` gates and explicit-path read-only completion/portable checks |

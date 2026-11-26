@@ -1,5 +1,6 @@
 import type { AdmittedBundle, Assessment, AssessmentCounts, AssessmentScope, Classification, Cohort, Diagnostic, FindingRecord, FindingRelation, FindingSummary, IdentityConflict, ImportFailure, JsonRecord, RawFinding, RepositoryRecord, Severity, Workspace, WorkspaceSummary } from './types';
 import { canonicalJson, findingKey, localEntityKey, qualifiedKey } from './identity';
+import { cweRelations, isCweId } from './cwe';
 
 const classifications = new Set<Classification>(['new_root', 'new_chain', 'impact_expansion', 'baseline_correction', 'baseline_revalidation']);
 const severities: Severity[] = ['critical', 'high', 'medium', 'low', 'info', 'unknown'];
@@ -176,7 +177,7 @@ function normalizeFinding(raw: RawFinding, runId: string, report: JsonRecord, op
     classification: options.origin === 'historical' ? null : classificationFor(report, id), origin: options.origin ?? 'assessed', cohort, hasDossier,
     scope, scopeId: scope?.assessment_id ?? asString(raw.assessment_context?.assessment_id), sourceView,
     repositories: unique(components.map(component => component.repository).filter((name): name is string => !!name)), components,
-    verificationLevel: asString(raw.verification?.level), attackSummary: asString(raw.attack_summary), impact: asString(raw.impact),
+    verificationLevel: asString(raw.verification?.level), attackSummary: asString(raw.attack_summary), cwes: unique(cweRelations(raw).map(r => r.cwe_id).filter(isCweId)), impact: asString(raw.impact),
     repairCount: raw.remediation?.actions?.length ?? 0, stepCount: raw.exploitation?.steps?.length ?? 0, traceCount: raw.trace?.length ?? 0,
     historicalIn: options.representedIn ? [options.representedIn] : [], conflicted: false, diagnostics: [], raw };
 }

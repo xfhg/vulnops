@@ -166,6 +166,7 @@ export interface FindingSummary {
   components: ComponentSummary[];
   verificationLevel: string | null;
   attackSummary: string | null;
+  cwes: number[];
   impact: string | null;
   repairCount: number;
   stepCount: number;
@@ -241,6 +242,15 @@ export interface WorkspaceSummary extends Omit<Workspace, 'assessments' | 'findi
   assessments: AssessmentSummary[];
   findings: FindingSummary[];
 }
+export interface CweRelation {
+  cwe_id: number | null;
+  role: 'primary' | 'step' | 'advisory' | string;
+  primitive_id?: string | null;
+  source?: string;
+  review?: string;
+  corrected_from?: number | null;
+  rationale?: string;
+}
 export interface FindingFilters {
   query?: string;
   assessment?: string;
@@ -252,6 +262,7 @@ export interface FindingFilters {
   cohort?: string;
   kind?: string;
   classification?: string;
+  cwe?: string;
   origin?: string;
   sort?: 'severity' | 'title' | 'id';
   direction?: 'asc' | 'desc';

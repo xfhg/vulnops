@@ -135,7 +135,7 @@ export async function createStakeServer(options: ServerOptions): Promise<StakeSe
       try { offset = integer(url.searchParams.get('offset'), 0, 0, Number.MAX_SAFE_INTEGER); limit = integer(url.searchParams.get('limit'), 100, 1, 1000); }
       catch { json(response, 400, { error: 'Use nonnegative offset and limit between 1 and 1000.' }, head); return; }
       const filters: FindingFilters = {};
-      for (const key of ['query', 'assessment', 'runId', 'repository', 'component', 'severity', 'disposition', 'cohort', 'kind', 'classification', 'origin', 'sort', 'direction'] as const) {
+      for (const key of ['query', 'assessment', 'runId', 'repository', 'component', 'severity', 'disposition', 'cohort', 'kind', 'classification', 'cwe', 'origin', 'sort', 'direction'] as const) {
         const value = url.searchParams.get(key);
         if (value) (filters as Record<string, string>)[key] = value;
       }

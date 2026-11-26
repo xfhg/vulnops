@@ -3,7 +3,9 @@
 from __future__ import annotations
 import argparse, hashlib, json, os, re, subprocess, sys, zipfile
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); from osv_snapshot import target_path
 
 def now() -> str: return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 def write(path: Path, doc: object) -> bytes:
@@ -14,18 +16,20 @@ def write(path: Path, doc: object) -> bytes:
 def severity(value: object) -> str:
     text = str(value or "unknown").lower()
     return text if text in {"critical", "high", "medium", "low", "unknown"} else "unknown"
+@lru_cache(maxsize=None)  # ponytail: one open zip per ecosystem for this short-lived CLI process
+def _osv_zip(cache_root: Path, ecosystem: str) -> zipfile.ZipFile | None:
+    try: return zipfile.ZipFile(target_path(cache_root, ecosystem))
+    except Exception: return None
 def osv_cwe_ids(cache_root: Path, ecosystem: str, advisory_id: str) -> list[int]:
-    sys.path.insert(0, str(Path(__file__).resolve().parent)); from osv_snapshot import target_path
-    try: z=zipfile.ZipFile(target_path(cache_root, ecosystem))
-    except Exception: return []
+    z=_osv_zip(Path(cache_root), ecosystem)
+    if z is None: return []
     def rec(name: str) -> tuple[list[int], list[str]]:
         try:  # hostile/corrupt record -> nothing for this record only
             r=json.loads(z.read(f"{name}.json")); ds=r.get("database_specific"); cw=ds.get("cwe_ids") if isinstance(ds,dict) else None; al=r.get("aliases")
             return (sorted({int(m.group(1)) for c in cw if isinstance(c,str) and (m:=re.fullmatch(r"CWE-([1-9][0-9]{0,8})", c))} if isinstance(cw,list) else set()), [x for x in al if isinstance(x,str)] if isinstance(al,list) else [])
         except Exception: return [], []
-    with z:
-        found, aliases=rec(advisory_id)
-        return found or next((f for al in aliases if (f:=rec(al)[0])), [])
+    found, aliases=rec(advisory_id)
+    return found or next((f for al in aliases if (f:=rec(al)[0])), [])
 def main() -> int:
     p=argparse.ArgumentParser(); p.add_argument("--repo", type=Path, required=True); p.add_argument("--lockfile", type=Path, required=True); p.add_argument("--ecosystem", required=True); p.add_argument("--database-snapshot", required=True); p.add_argument("--database-sha256", required=True); p.add_argument("--scanner-exit-status", type=int, choices=(0, 1), required=True); p.add_argument("--osv-cache", type=Path); p.add_argument("--output", type=Path, required=True); p.add_argument("--receipt", type=Path, required=True); a=p.parse_args()
     started=now()

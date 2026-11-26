@@ -13,7 +13,7 @@ it('Export marks downloads through a store wired the way App wires it', async ()
   Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   const state: ArchiveState = { generation: 'g', phase: 'empty', error: '' };
-  render(<ArchiveSourceForm state={state} onImport={vi.fn()} onRemove={vi.fn()} onCancel={vi.fn()} markCount={0} onExportMarks={() => source.exportMarks!()} />);
+  render(<ArchiveSourceForm state={state} onImport={vi.fn()} onRemove={vi.fn()} onCancel={vi.fn()} markCount={0} onExportMarks={source.exportMarks!} />);
   await userEvent.click(screen.getByRole('button', { name: 'Export marks' }));
   await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:x'));
   expect(create.mock.calls[0][0]).toBeInstanceOf(Blob);

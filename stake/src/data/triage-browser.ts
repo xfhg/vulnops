@@ -9,7 +9,10 @@ interface Schema extends DBSchema { marks: { key: string; value: TriageMark } }
 export class BrowserTriageStore implements TriageSource {
   readonly runtime = 'browser' as const;
   private db?: Promise<IDBPDatabase<Schema>>;
-  constructor(private readonly options: { name?: string } = {}) {}
+  constructor(private readonly options: { name?: string } = {}) {
+    // Detached references (e.g. passed as props) must keep working.
+    for (const m of ['entries', 'accept', 'withdraw', 'exportMarks'] as const) this[m] = this[m].bind(this) as never;
+  }
   private open() {
     return this.db ??= openDB<Schema>(this.options.name ?? TRIAGE_DB_NAME, 1, { upgrade: db => { db.createObjectStore('marks', { keyPath: 'mark_id' }); } })
       .catch(() => { this.db = undefined; throw new Error('Browser storage is unavailable. Allow site storage or try another browser, then retry.'); });

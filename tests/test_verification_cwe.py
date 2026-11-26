@@ -67,3 +67,24 @@ def test_reviews_apply_to_effective_corrected_finding():
 def test_corrected_to_category_rejected():
     with pytest.raises(ValueError, match="not a weakness"):
         apply_cwe_reviews(finding([rel()]), [rv(outcome="corrected", cwe=1211)], CAT)
+
+
+def test_corrected_finding_cannot_drop_cwe_relations(tmp_path):
+    from cwe_catalog import corrected_cwe_errors
+    cand = finding([rel()])
+    bad = {k: v for k, v in cand.items() if k != "cwe_relations"}
+    assert "must keep cwe_relations" in corrected_cwe_errors(tmp_path, cand, bad, CAT)[0]
+    assert corrected_cwe_errors(tmp_path, cand, cand, CAT) == []
+    legacy = {k: v for k, v in cand.items() if k != "cwe_relations"}
+    assert corrected_cwe_errors(tmp_path, legacy, legacy, CAT) == []
+
+
+def test_corrected_finding_cannot_preconfirm_relations(tmp_path):
+    from cwe_catalog import corrected_cwe_errors
+    cand = finding([rel(798, source="secret_table")], "secret")
+    bad = finding([rel(798, source="secret_table", review="confirmed")], "secret")
+    assert any("not allowed at synthesis" in e for e in corrected_cwe_errors(tmp_path, cand, bad, CAT))
+    assert corrected_cwe_errors(tmp_path, cand, cand, CAT) == []
+    dep = finding([rel(89, "advisory", "advisory", "confirmed")], "dependency")
+    dep["dependency"] = {"advisory_id": "GHSA-1"}
+    assert corrected_cwe_errors(tmp_path, dep, dep, CAT)

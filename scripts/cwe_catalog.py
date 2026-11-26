@@ -193,3 +193,12 @@ def apply_cwe_reviews(finding: dict, reviews: list[dict] | None, catalog: Catalo
     if errs:
         raise ValueError("; ".join(errs))
     return result
+
+
+def corrected_cwe_errors(scan: Path, candidate: dict, corrected: dict, catalog: Catalog) -> list[str]:
+    """A verifier-corrected finding must keep synthesis-stage cwe_relations, checked like synthesis output."""
+    if "cwe_relations" not in candidate:
+        return []
+    if "cwe_relations" not in corrected:
+        return [f"{corrected.get('id', '?')} corrected finding must keep cwe_relations"]
+    return synthesis_cwe_errors(scan, {"findings": [corrected]}, catalog)

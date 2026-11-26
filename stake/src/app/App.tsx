@@ -58,9 +58,9 @@ export default function App() {
     return () => cancelAnimationFrame(frame);
   }, [runtime.ownCompletion]);
   return <>
-    {runtime.browser && !runtime.workspace?.assessments.length ? <EmptyBrowserWorkspace state={runtime.browser} onSettings={openSettings} onDrop={files => { setDroppedFiles(files); setSettingsOpen(true); }} /> : <WorkspaceApplication key={reportLifetime} runtime={runtime} onSettings={openSettings} triage={triageSource ? triage : null} />}
-    {runtime.browser && <ArchiveSourcesSheet open={settingsOpen} onOpenChange={setSettingsOpen} state={runtime.browser} initialFiles={droppedFiles} onImport={runtime.importArchive} onRemove={runtime.removeArchive} onCancel={runtime.cancelImport} markCount={triage.marks.size} onExportMarks={triageSource!.exportMarks} />}
-    {runtime.sources && <ReportSourcesSheet open={settingsOpen} onOpenChange={setSettingsOpen} state={runtime.sources} busy={runtime.busy} onLoad={runtime.loadSources} onImportMarks={triageSource ? async doc => { const r = await triageSource.importMarks!(doc); triage.refresh(); return r; } : undefined} />}
+    {runtime.browser && !runtime.workspace?.assessments.length ? <EmptyBrowserWorkspace state={runtime.browser} onSettings={openSettings} onDrop={files => { setDroppedFiles(files); setSettingsOpen(true); }} /> : <WorkspaceApplication key={reportLifetime} runtime={runtime} onSettings={openSettings} triage={triage} />}
+    {runtime.browser && <ArchiveSourcesSheet open={settingsOpen} onOpenChange={setSettingsOpen} state={runtime.browser} initialFiles={droppedFiles} onImport={runtime.importArchive} onRemove={runtime.removeArchive} onCancel={runtime.cancelImport} markCount={triage.marks.size} onExportMarks={() => triageSource.exportMarks!()} />}
+    {runtime.sources && <ReportSourcesSheet open={settingsOpen} onOpenChange={setSettingsOpen} state={runtime.sources} busy={runtime.busy} onLoad={runtime.loadSources} onImportMarks={async doc => { const r = await triageSource.importMarks!(doc); triage.refresh(); return r; }} />}
   </>;
 }
 

@@ -120,3 +120,29 @@ def validate_cwe_relations(finding: dict, catalog: Catalog, *, stage: str,
             elif len(rels) != 1 or rels[0].get("cwe_id") is not None:
                 err("dependency without advisory CWEs requires a single no_precise_cwe relation")
     return errs
+
+
+def synthesis_cwe_errors(scan: Path, doc: dict, catalog: Catalog) -> list[str]:
+    """Validate every synthesis finding's cwe_relations; dependency findings use the advisory's CWEs."""
+    advisories = None
+    errs: list[str] = []
+    for f in doc.get("findings", []):
+        fid = f.get("id", "?")
+        if "cwe_relations" not in f:
+            errs.append(f"{fid} requires cwe_relations")
+            continue
+        adv_cwes = None
+        if f.get("finding_kind") == "dependency":
+            if advisories is None:
+                try:
+                    data = json.loads((Path(scan) / "tool-collection/sca-advisories.json").read_text(encoding="utf-8"))
+                    advisories = {a.get("advisory_id"): a for a in data.get("advisories", [])}
+                except (OSError, ValueError, AttributeError):
+                    advisories = {}
+            a = advisories.get(((f.get("dependency") or {}).get("advisory_id")))
+            if a is None or not isinstance(a.get("cwe_ids"), list):
+                errs.append(f"{fid} advisory CWE data unavailable")
+                continue
+            adv_cwes = a["cwe_ids"]
+        errs.extend(validate_cwe_relations(f, catalog, stage="synthesis", advisory_cwes=adv_cwes))
+    return errs

@@ -798,6 +798,8 @@ Exit `0` means validated composition decisions permit empty synthesis; do not la
 a model. Exit `2` means candidate or unresolved composition work requires synthesis.
 Other exits fail. Primitive-only updates must be composed or explicitly deferred.
 
+Every synthesized finding carries `cwe_relations` proposed from `config/cwe-catalog.json`, and `finalize-synthesis.py` rejects missing or invalid relations.
+
 When required, launch top-level task `Synthesis` with agent
 `vulnops-synthesis`. It reads the evidence index, SAST verified findings, and
 intrusion results and writes only:

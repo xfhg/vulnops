@@ -5,6 +5,7 @@ import type { EvidenceReference, FindingFilters, Workspace } from '../src/domain
 import type { SourceLoadRequest, WorkspaceSourceState } from '../src/domain/sources.js';
 import { filterFindings } from '../src/domain/index.js';
 import { packageRoot } from './bridge.js';
+import { triageCall, TriageCallError } from './triage.js';
 import { SourceLoadError, StartupError, WorkspaceCoordinator, type CoordinatorOptions } from './workspace.js';
 import { MAX_SETTINGS_BYTES, MAX_SOURCE_PATH_BYTES } from './settings.js';
 export { StartupError } from './workspace.js';
@@ -34,25 +35,32 @@ function integer(value: string | null, fallback: number, min: number, max: numbe
 }
 
 class RequestError extends Error { constructor(public status: number, message: string) { super(message); } }
-async function sourceRequest(request: IncomingMessage): Promise<SourceLoadRequest> {
-  if (request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') throw new RequestError(415, 'Report-source requests require application/json.');
-  if (Number(request.headers['content-length']) > MAX_SETTINGS_BYTES) { request.resume(); throw new RequestError(413, 'Report-source requests must not exceed 64 KiB.'); }
+const MAX_TRIAGE_BYTES = 1024 * 1024;
+async function readJsonObject(request: IncomingMessage, limit: number, noun: string, limitText: string): Promise<{ body: Record<string, unknown>; text: string }> {
+  if (request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') throw new RequestError(415, `${noun} requests require application/json.`);
+  if (Number(request.headers['content-length']) > limit) { request.resume(); throw new RequestError(413, `${noun} requests must not exceed ${limitText}.`); }
   const bytes = await new Promise<Buffer>((resolveBody, rejectBody) => {
     const chunks: Buffer[] = []; let length = 0;
     const cleanup = () => { request.off('data', data); request.off('end', end); request.off('error', error); request.off('aborted', error); };
-    const error = () => { cleanup(); rejectBody(new RequestError(400, 'The report-source request was incomplete.')); };
+    const error = () => { cleanup(); rejectBody(new RequestError(400, `The ${noun.toLowerCase()} request was incomplete.`)); };
     const data = (chunk: Buffer) => {
       length += chunk.length;
-      if (length > MAX_SETTINGS_BYTES) { cleanup(); request.resume(); rejectBody(new RequestError(413, 'Report-source requests must not exceed 64 KiB.')); }
+      if (length > limit) { cleanup(); request.resume(); rejectBody(new RequestError(413, `${noun} requests must not exceed ${limitText}.`)); }
       else chunks.push(chunk);
     };
     const end = () => { cleanup(); resolveBody(Buffer.concat(chunks)); };
     request.on('data', data); request.once('end', end); request.once('error', error); request.once('aborted', error);
   });
+  const text = bytes.toString('utf8');
   let body: unknown;
-  try { body = JSON.parse(bytes.toString('utf8')); }
-  catch { throw new RequestError(400, 'Supply a valid JSON report-source request.'); }
-  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).sort().join(',') !== 'advantagePath,expectedGeneration,ordinaryPath') throw new RequestError(400, 'Supply exactly ordinaryPath, advantagePath and expectedGeneration.');
+  try { body = JSON.parse(text); }
+  catch { throw new RequestError(400, `Supply a valid JSON ${noun.toLowerCase()} request.`); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RequestError(400, `Supply a JSON object for the ${noun.toLowerCase()} request.`);
+  return { body: body as Record<string, unknown>, text };
+}
+async function sourceRequest(request: IncomingMessage): Promise<SourceLoadRequest> {
+  const { body } = await readJsonObject(request, MAX_SETTINGS_BYTES, 'Report-source', '64 KiB');
+  if (Object.keys(body).sort().join(',') !== 'advantagePath,expectedGeneration,ordinaryPath') throw new RequestError(400, 'Supply exactly ordinaryPath, advantagePath and expectedGeneration.');
   const value = body as Record<string, unknown>;
   if (typeof value.ordinaryPath !== 'string' || typeof value.advantagePath !== 'string' || typeof value.expectedGeneration !== 'string' || !value.expectedGeneration || value.expectedGeneration.length > 128) throw new RequestError(400, 'Source paths and the expected workspace generation must be strings.');
   if (Buffer.byteLength(value.ordinaryPath) > MAX_SOURCE_PATH_BYTES || Buffer.byteLength(value.advantagePath) > MAX_SOURCE_PATH_BYTES) throw new RequestError(413, 'Each report-source path must not exceed 16 KiB.');
@@ -118,7 +126,33 @@ export async function createStakeServer(options: ServerOptions): Promise<StakeSe
       }
       return;
     }
-    if (request.method !== 'GET' && !head) { response.setHeader('Allow', url.pathname === '/api/workspace/sources' ? 'GET, HEAD, POST' : 'GET, HEAD'); json(response, 405, { error: 'Only report-source configuration can be changed.' }); return; }
+    if (request.method === 'POST' && url.pathname.startsWith('/api/triage/')) {
+      if (request.headers.origin !== origin) { json(response, 403, { error: 'An explicit matching local Origin is required.' }); return; }
+      const expected = request.headers['x-stake-workspace'];
+      if (!expected || expected !== generation) { json(response, expected ? 409 : 428, { error: 'Reload the workspace before requesting report data.', code: expected ? 'workspace_changed' : 'reload_required', generation }); return; }
+      const audits = coordinator.sources.sources.filter((source) => source.kind === 'audit');
+      try {
+        const withdraw = /^\/api\/triage\/marks\/([^/]*)\/withdraw$/.exec(url.pathname);
+        if (withdraw) {
+          if (!/^[0-9a-f]{32}$/.test(withdraw[1]!)) { json(response, 404, { error: 'Unknown accepted-risk mark.' }); return; }
+          json(response, 200, await triageCall(['withdraw', withdraw[1]!]));
+        } else if (url.pathname === '/api/triage/marks') {
+          const { body } = await readJsonObject(request, MAX_TRIAGE_BYTES, 'Triage', '1 MiB');
+          const source = audits.find((candidate) => candidate.runId === body.runId);
+          if (!source || typeof body.findingId !== 'string' || !body.findingId) throw new RequestError(400, 'Supply an audit runId and a findingId.');
+          if (typeof body.reason !== 'string' || !body.reason.trim()) throw new RequestError(400, 'A non-empty reason is required.');
+          json(response, 200, await triageCall(['mark', '--run', source.inputPath, '--finding', body.findingId, '--reason', body.reason]));
+        } else if (url.pathname === '/api/triage/import') {
+          const { text } = await readJsonObject(request, MAX_TRIAGE_BYTES, 'Triage', '1 MiB');
+          json(response, 200, await triageCall(['import', '-', ...audits.flatMap((source) => ['--run', source.inputPath])], { stdin: text }));
+        } else json(response, 404, { error: 'Unknown triage endpoint.' });
+      } catch (error) {
+        if (error instanceof RequestError || error instanceof TriageCallError) json(response, error.status, { error: error.message, generation });
+        else throw error;
+      }
+      return;
+    }
+    if (request.method !== 'GET' && !head) { response.setHeader('Allow', url.pathname === '/api/workspace/sources' ? 'GET, HEAD, POST' : 'GET, HEAD'); json(response, 405, { error: 'Only report sources and accepted-risk marks can be changed.' }); return; }
     if (url.pathname === '/api/workspace') { json(response, 200, { ...summary, generation }, head); return; }
     if (url.pathname === '/api/workspace/sources') { json(response, 200, coordinator.sources, head); return; }
     if (url.pathname === '/api/workspace/version') { json(response, 200, coordinator.version, head); return; }
@@ -127,6 +161,15 @@ export async function createStakeServer(options: ServerOptions): Promise<StakeSe
       if (!expected || expected !== generation) {
         json(response, expected ? 409 : 428, { error: 'Reload the workspace before requesting report data.', code: expected ? 'workspace_changed' : 'reload_required', generation }, head); return;
       }
+    }
+    if (url.pathname === '/api/triage') {
+      const audits = coordinator.sources.sources.filter((source) => source.kind === 'audit');
+      if (!audits.length) { json(response, 200, { findings: [] }, head); return; }
+      try { json(response, 200, await triageCall(['status', ...audits.flatMap((source) => ['--run', source.inputPath])]), head); }
+      catch (error) {
+        if (error instanceof TriageCallError) json(response, error.status, { error: error.message }, head); else throw error;
+      }
+      return;
     }
     if (url.pathname === '/api/assessments') { json(response, 200, { items: summary.assessments, failures: summary.failures }, head); return; }
     if (url.pathname === '/api/relations') { json(response, 200, { items: workspace.relations }, head); return; }

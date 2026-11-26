@@ -35,7 +35,7 @@ await writeFile(join(pair.ordinary.root, 'report/security-report.md'), [
   `**CWE:** ${link(639)} Authorization Bypass Through User-Controlled Key (corrected from ${link(284)})`, ''].join('\n'));
 console.log(`Ordinary run: ${pair.ordinary.root}\nAdvantage run: ${pair.advantage.root}`);
 const child = spawn(process.execPath, ['dist-server/cli.js', 'serve', '--run', pair.ordinary.root, '--run', pair.advantage.root, '--port', process.env.PORT ?? '43179', '--no-open'],
-  { stdio: 'inherit', env: { ...process.env, STAKE_CONFIG_DIR: join(root, 'settings') } });
+  { stdio: 'inherit', env: { ...process.env, STAKE_CONFIG_DIR: join(root, 'settings'), STAKE_TRIAGE_DB: join(root, 'triage.db') } });
 process.on('SIGINT', () => child.kill('SIGTERM'));
 process.on('SIGTERM', () => child.kill('SIGTERM'));
 child.once('exit', (code) => process.exit(code ?? 0));

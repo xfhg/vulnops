@@ -85,4 +85,13 @@ describe('triage routes', () => {
     const { call } = await setup();
     expect((await call('/api/findings', { method: 'DELETE' })).status).toBe(405);
   });
+
+  it('advertises POST for write paths and stores dash-leading reasons', async () => {
+    const { server, call } = await setup();
+    for (const [path, allow] of [['/api/triage/marks', 'POST'], ['/api/triage/import', 'POST'], [`/api/triage/marks/${'a'.repeat(32)}/withdraw`, 'POST'], ['/api/triage', 'GET, HEAD']] as const) {
+      const response = await fetch(`${server.url}${path}`, { method: 'PUT' });
+      expect([response.status, response.headers.get('allow')]).toEqual([405, allow]);
+    }
+    expect((await call('/api/triage/marks', mark('-WAF'))).status).toBe(200);
+  });
 });

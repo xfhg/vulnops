@@ -141,7 +141,7 @@ export async function createStakeServer(options: ServerOptions): Promise<StakeSe
           const source = audits.find((candidate) => candidate.runId === body.runId);
           if (!source || typeof body.findingId !== 'string' || !body.findingId) throw new RequestError(400, 'Supply an audit runId and a findingId.');
           if (typeof body.reason !== 'string' || !body.reason.trim()) throw new RequestError(400, 'A non-empty reason is required.');
-          json(response, 200, await triageCall(['mark', '--run', source.inputPath, '--finding', body.findingId, '--reason', body.reason]));
+          json(response, 200, await triageCall(['mark', '--run', source.inputPath, `--finding=${body.findingId}`, `--reason=${body.reason}`]));
         } else if (url.pathname === '/api/triage/import') {
           const { text } = await readJsonObject(request, MAX_TRIAGE_BYTES, 'Triage', '1 MiB');
           json(response, 200, await triageCall(['import', '-', ...audits.flatMap((source) => ['--run', source.inputPath])], { stdin: text }));
@@ -152,7 +152,7 @@ export async function createStakeServer(options: ServerOptions): Promise<StakeSe
       }
       return;
     }
-    if (request.method !== 'GET' && !head) { response.setHeader('Allow', url.pathname === '/api/workspace/sources' ? 'GET, HEAD, POST' : 'GET, HEAD'); json(response, 405, { error: 'Only report sources and accepted-risk marks can be changed.' }); return; }
+    if (request.method !== 'GET' && !head) { response.setHeader('Allow', url.pathname === '/api/workspace/sources' ? 'GET, HEAD, POST' : /^\/api\/triage\/(marks|import|marks\/[^/]*\/withdraw)$/.test(url.pathname) ? 'POST' : 'GET, HEAD'); json(response, 405, { error: 'Only report sources and accepted-risk marks can be changed.' }); return; }
     if (url.pathname === '/api/workspace') { json(response, 200, { ...summary, generation }, head); return; }
     if (url.pathname === '/api/workspace/sources') { json(response, 200, coordinator.sources, head); return; }
     if (url.pathname === '/api/workspace/version') { json(response, 200, coordinator.version, head); return; }

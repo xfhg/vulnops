@@ -21,10 +21,11 @@ class ReportCwe(base.ReportDossiers):
                             rel(639, role="step", pid="P-001", source="advisory")])
         cwe = [l for l in lines if l.startswith("**CWE:**")]
         self.assertEqual(cwe, [
-            "**CWE:** CWE-89 Improper Neutralization of Special Elements used in an SQL Command (confirmed)"
-            + "; CWE-79 Improper Neutralization of Input During Web Page Generation (corrected from CWE-20)"
+            "**CWE:** [CWE-89](https://cwe.mitre.org/data/definitions/89.html) Improper Neutralization of Special Elements used in an SQL Command (confirmed)"
+            + "; [CWE-79](https://cwe.mitre.org/data/definitions/79.html) Improper Neutralization of Input During Web Page Generation"
+            + " (corrected from [CWE-20](https://cwe.mitre.org/data/definitions/20.html))"
             + "; no precise CWE"
-            + "; P-001: CWE-639 Authorization Bypass Through User-Controlled Key (confirmed) (per advisory)"])
+            + "; P-001: [CWE-639](https://cwe.mitre.org/data/definitions/639.html) Authorization Bypass Through User-Controlled Key (confirmed) (per advisory)"])
         self.assertEqual(lines[lines.index(cwe[0]) - 1], "")
 
     def test_render_without_cwe_relations(self):

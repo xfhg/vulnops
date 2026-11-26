@@ -117,13 +117,17 @@ def execution_label(finding:dict)->str:
         return "source-established; not dynamically tested"
     return "step-specific source/contained evidence; no whole-attack execution inferred"
 
+def cwe_link(cwe_id:int)->str:
+    # ponytail: MITRE's stable definition URL is derived from the validated integer ID, never stored.
+    return f"[CWE-{int(cwe_id)}](https://cwe.mitre.org/data/definitions/{int(cwe_id)}.html)"
+
 def cwe_line(finding:dict,catalog)->str|None:
     parts=[]
     for r in finding.get("cwe_relations") or []:
         if r["review"]=="no_precise_cwe" or r["cwe_id"] is None:text="no precise CWE"
         else:
-            entry=catalog.get(r["cwe_id"]); text=f"CWE-{r['cwe_id']}"+(f" {markdown(entry['name'])}" if entry else "")
-            if r["review"]=="corrected" and r.get("corrected_from") is not None:text+=f" (corrected from CWE-{r['corrected_from']})"
+            entry=catalog.get(r["cwe_id"]); text=cwe_link(r["cwe_id"])+(f" {markdown(entry['name'])}" if entry else "")
+            if r["review"]=="corrected" and r.get("corrected_from") is not None:text+=f" (corrected from {cwe_link(r['corrected_from'])})"
             else:text+=f" ({r['review']})"
         if r["source"]=="advisory":text+=" (per advisory)"
         parts.append((f"{markdown(r['primitive_id'])}: " if r["role"]=="step" and r.get("primitive_id") else "")+text)

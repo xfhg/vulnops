@@ -160,6 +160,12 @@ audit.
 
 ### 6. @stake
 
+- **CWE links:** every CWE ID shown in @stake or the report links to MITRE's
+  definition page, `https://cwe.mitre.org/data/definitions/<id>.html`, built
+  from the validated integer ID at render time (never stored). External links
+  open in a new tab (`target="_blank" rel="noopener noreferrer"`) and need
+  connectivity; everything else stays offline. The report Markdown already does
+  this (`render-report.py` `cwe_link`).
 - **Display:** CWE badges on findings and in the finding detail; a CWE filter in
   Findings; for marked findings, an "Accepted risk: <reason>" label and
   `CWE-89 · risk accepted` on the relation.

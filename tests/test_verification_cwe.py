@@ -56,12 +56,20 @@ def test_legacy_finding_unchanged():
     assert apply_cwe_reviews(f, None, CAT) is f
 
 
-def test_reviews_apply_to_effective_corrected_finding():
-    f = chain(["P-2", "P-1"])
-    out = apply_cwe_reviews(f, [rv("step", "P-2"), rv("step", "P-1")], CAT)
-    assert [r["primitive_id"] for r in out["cwe_relations"]] == ["P-2", "P-1"]
-    with pytest.raises(ValueError):
-        apply_cwe_reviews(f, [rv("step", "P-1"), rv("step", "P-3")], CAT)
+def test_reviews_bind_to_effective_corrected_chain(tmp_path):
+    from cwe_catalog import finalize_cwe
+    candidate, corrected = chain(["P-1", "P-2"]), chain(["P-3", "P-2"])
+    result = {"status": "corrected", "corrected_finding": corrected,
+              "cwe_reviews": [rv("step", "P-3"), rv("step", "P-2")]}
+    out = finalize_cwe(tmp_path, candidate, result, corrected, CAT)
+    assert [(r["primitive_id"], r["review"]) for r in out["cwe_relations"]] == [("P-3", "confirmed"), ("P-2", "confirmed")]
+    result["cwe_reviews"] = [rv("step", "P-1"), rv("step", "P-2")]
+    with pytest.raises(ValueError, match="missing cwe review"):
+        finalize_cwe(tmp_path, candidate, result, corrected, CAT)
+    result = {**result, "cwe_reviews": [rv("step", "P-3"), rv("step", "P-2")],
+              "corrected_finding": {k: v for k, v in corrected.items() if k != "cwe_relations"}}
+    with pytest.raises(ValueError, match="must keep cwe_relations"):
+        finalize_cwe(tmp_path, candidate, result, corrected, CAT)
 
 
 def test_corrected_to_category_rejected():

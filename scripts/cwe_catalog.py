@@ -202,3 +202,12 @@ def corrected_cwe_errors(scan: Path, candidate: dict, corrected: dict, catalog: 
     if "cwe_relations" not in corrected:
         return [f"{corrected.get('id', '?')} corrected finding must keep cwe_relations"]
     return synthesis_cwe_errors(scan, {"findings": [corrected]}, catalog)
+
+
+def finalize_cwe(scan: Path, candidate: dict, result: dict, finding: dict, catalog: Catalog) -> dict:
+    """Final-stage CWE closure shared by finalize-verification and the phase gate; ValueError on problems."""
+    if result.get("status") == "corrected":
+        errs = corrected_cwe_errors(scan, candidate, result.get("corrected_finding") or {}, catalog)
+        if errs:
+            raise ValueError("; ".join(errs))
+    return apply_cwe_reviews(finding, result.get("cwe_reviews"), catalog)

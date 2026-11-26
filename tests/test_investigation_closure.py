@@ -132,6 +132,22 @@ class InvestigationClosure(unittest.TestCase):
             self.assertEqual({row["id"] for row in final["non_promoted"]}, {"F-002", "F-003"})
             self.assertEqual(final["findings"][0]["primitive_steps"], corrected["primitive_steps"])
 
+    def test_final_gate_recomputes_reviewed_cwe_relations(self):
+        """The phase gate must reproduce finalizer CWE review application, and reject tampering."""
+        gate = module("validate-phase-v2")
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            _, final, _ = exercise_dossier_finalizers(base)
+            context = json.loads((base / "context.json").read_text())
+            self.assertEqual({r["review"] for r in final["findings"][0]["cwe_relations"]}, {"confirmed"})
+            errors = []
+            gate.validate_final_results(ROOT, base, base / "source", context, final, errors)
+            self.assertEqual(errors, [])
+            final["findings"][0]["cwe_relations"][0]["cwe_id"] = 564
+            errors = []
+            gate.validate_final_results(ROOT, base, base / "source", context, final, errors)
+            self.assertIn("final findings differ from effective independently assessed claims", errors)
+
     def test_corrected_sequence_requires_matching_assessments(self):
         original = finding(["P-A", "P-B"])
         corrected = finding(["P-A", "P-C", "P-B"])

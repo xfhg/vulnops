@@ -96,3 +96,32 @@ def test_corrected_finding_cannot_preconfirm_relations(tmp_path):
     dep = finding([rel(89, "advisory", "advisory", "confirmed")], "dependency")
     dep["dependency"] = {"advisory_id": "GHSA-1"}
     assert corrected_cwe_errors(tmp_path, dep, dep, CAT)
+
+
+def test_no_precise_proposal_can_be_corrected_to_real_cwe():
+    f = finding([rel(None, review="no_precise_cwe", evidence_refs=[])])
+    out = apply_cwe_reviews(f, [rv(outcome="corrected", cwe=89)], CAT)["cwe_relations"][0]
+    assert (out["review"], out["cwe_id"], out["corrected_from"], out["evidence_refs"]) == ("corrected", 89, None, ["source.py:2"])
+
+
+def test_deterministic_relation_review_only_confirmed_noop():
+    f = finding([rel(798, source="secret_table")], "secret")
+    out = apply_cwe_reviews(f, [rv(cwe=798, reason="other")], CAT)["cwe_relations"][0]
+    assert (out["review"], out["cwe_id"], out["rationale"]) == ("confirmed", 798, "because")
+    for bad in (rv(outcome="corrected", cwe=89), rv(outcome="no_precise_cwe", cwe=None), rv(cwe=89)):
+        with pytest.raises(ValueError, match="secret_table"):
+            apply_cwe_reviews(f, [bad], CAT)
+
+
+def test_review_evidence_refs_must_come_from_finding():
+    f = finding([rel()])
+    assert apply_cwe_reviews(f, [rv(evidence_refs=["source.py:1-2"])], CAT)
+    with pytest.raises(ValueError, match="evidence_ref elsewhere.py:1"):
+        apply_cwe_reviews(f, [rv(evidence_refs=["elsewhere.py:1"])], CAT)
+
+
+def test_reviews_on_legacy_finding_are_orphans():
+    f = finding([rel()])
+    del f["cwe_relations"]
+    with pytest.raises(ValueError, match="orphan"):
+        apply_cwe_reviews(f, [rv()], CAT)

@@ -19,7 +19,9 @@ never rely on memory. Set each relation's `catalog_version` from that file's `ve
 - When no catalog entry fits precisely, use `review: no_precise_cwe` with `cwe_id: null`
   and a rationale. Do not force a CWE.
 - The rationale explains why the CWE matches and cites `root_causes` or `trace`
-  references in `evidence_refs`.
+  references in `evidence_refs`. Each ref must be a `file:lines` source ref whose file
+  appears in `root_causes` or `trace`, or a ref the finding already declares elsewhere
+  (its `source_refs`, `source_validation_refs` or dossier `evidence_refs`).
 - At synthesis, `review` is `proposed` or `no_precise_cwe`; later stages review it.
 
 ## Per-kind rules
@@ -32,3 +34,24 @@ never rely on memory. Set each relation's `catalog_version` from that file's `ve
   CWE IDs; if the advisory lists none, one `no_precise_cwe` relation.
 - `primitive_id` is set if and only if `role` is `step`.
 - `cwe_id` is null if and only if `review` is `no_precise_cwe`.
+
+## Reviewing CWE relations (verifiers)
+
+Independent verifiers return `cwe_reviews` for the effective finding (the corrected
+finding when status is `corrected`).
+
+- Return exactly one review per `source: model` relation, matched by the key
+  `(role, primitive_id)`: `(primary, null)` for code findings, `(step, <primitive_id>)`
+  for each chain step. Missing, duplicate or unmatched (orphan) reviews fail the finding.
+- `confirmed`: keep the relation; `cwe_id` must equal the proposed ID.
+- `corrected`: a different non-null `cwe_id` that itself passes the choosing rules
+  above. Use it when evidence shows the proposal maps an impact, a parent/sibling, or a
+  less precise weakness. A `no_precise_cwe` proposal may be corrected to a real CWE.
+- `no_precise_cwe`: `cwe_id: null` when no catalog entry fits the root cause precisely.
+  To keep a `no_precise_cwe` proposal, return `no_precise_cwe` again.
+- `reason` explains the decision. `evidence_refs` follow the same rule as relation
+  refs; non-empty refs replace the relation's refs, empty ones keep them.
+- `advisory` and `secret_table` relations are deterministic and need no review. If you
+  return one (e.g. `(primary, null)` on a secret finding) it must be `confirmed` with the
+  same `cwe_id`; any other outcome fails the finding.
+- Findings without `cwe_relations` (legacy) take no reviews.

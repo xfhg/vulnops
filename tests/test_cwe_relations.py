@@ -129,7 +129,6 @@ def test_stage_review_values():
     assert check(finding([rel(review="proposed")]), "final")
     assert check(finding([rel(review="confirmed")]), "final") == []
     assert check(finding([rel(review="corrected", corrected_from=564)]), "final") == []
-    assert check(finding([rel(review="corrected")]), "final")
     assert check(finding([rel(review="confirmed", corrected_from=1)]), "final")
     npc = rel(cwe=None, review="no_precise_cwe", evidence_refs=[])
     assert check(finding([npc]), "synthesis") == []
@@ -144,3 +143,18 @@ def test_primitive_id_iff_step_and_evidence_required():
 def test_catalog_version_must_match():
     out = check(finding([rel(catalog_version="0.0")]))
     assert out and "F-001" in out[0] and "catalog_version" in out[0]
+
+
+def test_corrected_from_requires_corrected_review_but_may_be_null():
+    assert check(finding([rel(89, review="corrected")]), "final") == []
+    assert check(finding([rel(89, review="corrected", corrected_from=564)]), "final") == []
+    assert check(finding([rel(89, review="confirmed", corrected_from=564)]), "final")
+
+
+def test_evidence_refs_must_be_closed_over_finding_evidence():
+    ok = (["source.py:2"], ["source.py:7,9-10"], ["sast/verified-findings.json:C-001"])
+    for refs in ok:
+        assert check(finding([rel(evidence_refs=refs)])) == [], refs
+    for refs in (["other.py:2"], ["invented.json:X-1"], ["source.py"]):
+        errs = check(finding([rel(evidence_refs=refs)]))
+        assert any("evidence_ref" in e for e in errs), refs

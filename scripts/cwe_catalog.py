@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -46,6 +47,29 @@ def load_catalog(path: Path | None = None) -> Catalog:
 SECRET_CWE = 798
 _BAD_STATUS = {"Deprecated", "Obsolete"}
 _BAD_USAGE = {"Discouraged", "Prohibited"}
+_SOURCE_REF = re.compile(r"(.+):[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*")
+
+
+def _ref_closure(finding: dict) -> tuple[set, set]:
+    """Refs the finding already declares (validated elsewhere) and the root-cause/trace files."""
+    from dossier_contract import dossier_evidence_groups
+    try:
+        refs = {r for _, rows, _ in dossier_evidence_groups(finding) for r in rows or []}
+    except (KeyError, TypeError, AttributeError):
+        refs = set()
+    refs.update((finding.get("verification") or {}).get("source_validation_refs") or [])
+    refs.update(s.get("artifact_ref") for s in finding.get("source_refs") or [] if isinstance(s, dict))
+    files = {x.get("file") for x in [*(finding.get("root_causes") or []), *(finding.get("trace") or [])]
+             if isinstance(x, dict)}
+    return refs, files
+
+
+def cwe_ref_allowed(ref: object, closure: tuple[set, set]) -> bool:
+    refs, files = closure
+    if ref in refs:
+        return True
+    m = _SOURCE_REF.fullmatch(ref) if isinstance(ref, str) else None
+    return bool(m and m.group(1) in files)
 
 
 def validate_cwe_relations(finding: dict, catalog: Catalog, *, stage: str,
@@ -60,6 +84,7 @@ def validate_cwe_relations(finding: dict, catalog: Catalog, *, stage: str,
 
     if not isinstance(rels, list) or not rels:
         return [f"{fid} cwe_relations required"]
+    closure = _ref_closure(finding)
     for r in rels:
         cid, role, review, src = r.get("cwe_id"), r.get("role"), r.get("review"), r.get("source")
         tag = f"CWE-{cid}" if cid is not None else "CWE-null"
@@ -67,8 +92,11 @@ def validate_cwe_relations(finding: dict, catalog: Catalog, *, stage: str,
             err(f"{tag} primitive_id must be set if and only if role is step")
         if (cid is None) != (review == "no_precise_cwe"):
             err(f"{tag} cwe_id null if and only if review is no_precise_cwe")
-        if (r.get("corrected_from") is not None) != (review == "corrected"):
-            err(f"{tag} corrected_from set if and only if review is corrected")
+        if r.get("corrected_from") is not None and review != "corrected":
+            err(f"{tag} corrected_from set only when review is corrected")
+        for ref in r.get("evidence_refs") or []:
+            if not cwe_ref_allowed(ref, closure):
+                err(f"{tag} evidence_ref {ref} is not root_causes/trace source or declared finding evidence")
         if src == "model" and cid is not None and not r.get("evidence_refs"):
             err(f"{tag} model relation requires evidence_refs")
         if stage == "synthesis" and review not in ("proposed", "no_precise_cwe"):
@@ -152,6 +180,8 @@ def apply_cwe_reviews(finding: dict, reviews: list[dict] | None, catalog: Catalo
     """Return the finding with independent CWE reviews applied; ValueError (with finding id) on problems."""
     fid = finding.get("id", "?")
     if "cwe_relations" not in finding:
+        if reviews:
+            raise ValueError(f"{fid} orphan cwe reviews for a finding without cwe_relations")
         return finding
     pending = {}
     for rv in reviews or []:
@@ -163,6 +193,9 @@ def apply_cwe_reviews(finding: dict, reviews: list[dict] | None, catalog: Catalo
     for r in finding["cwe_relations"]:
         r = dict(r)
         if r.get("source") in ("advisory", "secret_table"):
+            rv = pending.pop((r.get("role"), r.get("primitive_id")), None)
+            if rv is not None and (rv.get("outcome") != "confirmed" or rv.get("cwe_id") != r.get("cwe_id")):
+                raise ValueError(f"{fid} {r.get('source')} CWE-{r.get('cwe_id')} accepts only a confirmed no-op review")
             if r.get("review") == "proposed":
                 r["review"] = "confirmed"
         else:

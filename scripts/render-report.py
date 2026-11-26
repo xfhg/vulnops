@@ -11,6 +11,7 @@ from evidence_accounting import summarize
 from artifact_policy import DEFAULT_ARTIFACT_LIMIT, artifact_size_limit, publication_content_error
 from dossier_contract import dossier_hash, dossier_evidence_groups, validate_publication_schema, ASPECTS
 from evidence_refs import _parts, artifact_value, EvidenceIssue, SCAN_NAMESPACES
+from cwe_catalog import load_catalog
 from run_lifecycle import report_assessment, require_active_phase
 SEVERITIES=("critical","high","medium","low","informational")
 ORIGINS=("standalone_known","known_impact_expansion","composite_chain","independent_discovery","cross_evidence_discovery")
@@ -116,6 +117,18 @@ def execution_label(finding:dict)->str:
         return "source-established; not dynamically tested"
     return "step-specific source/contained evidence; no whole-attack execution inferred"
 
+def cwe_line(finding:dict,catalog)->str|None:
+    parts=[]
+    for r in finding.get("cwe_relations") or []:
+        if r["review"]=="no_precise_cwe" or r["cwe_id"] is None:text="no precise CWE"
+        else:
+            entry=catalog.get(r["cwe_id"]); text=f"CWE-{r['cwe_id']}"+(f" {markdown(entry['name'])}" if entry else "")
+            if r["review"]=="corrected" and r.get("corrected_from") is not None:text+=f" (corrected from CWE-{r['corrected_from']})"
+            else:text+=f" ({r['review']})"
+        if r["source"]=="advisory":text+=" (per advisory)"
+        parts.append((f"{markdown(r['primitive_id'])}: " if r["role"]=="step" and r.get("primitive_id") else "")+text)
+    return "**CWE:** "+"; ".join(parts) if parts else None
+
 def finding_lines(finding:dict,scan:Path,repositories:list[dict])->list[str]:
     references={}
     def cite(refs):
@@ -125,6 +138,7 @@ def finding_lines(finding:dict,scan:Path,repositories:list[dict])->list[str]:
            f"### {markdown(finding['id'])}: {markdown(finding['title'])}","",
            f"**{markdown(finding['severity'])}** | "
            f"**{markdown(finding['verdict'])}** | Confidence: {markdown(finding['confidence'])}","",
+           *([cwe,""] if (cwe:=cwe_line(finding,load_catalog())) else []),
            markdown(finding["attack_summary"]),"",
            "**Execution:** "+execution_label(finding)+".","",
            "#### Affected code and services",""]

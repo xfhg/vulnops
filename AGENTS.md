@@ -871,6 +871,7 @@ Every verifier must:
   treating a contradicted route or an unrelated observation as goal proof;
 - record `assessment_context: {attempt_id: context.attempt_id}` only after actually
   challenging the effective claim against current source;
+- challenge every `source: model` CWE relation of the effective finding and return `cwe_reviews`;
 - write one result under `final-verification/results/<finding-id>.json`;
 - record its canonical `actor` and full assigned `model`, and compute
   finding-specific `model_diversity` against every effective contributor; and

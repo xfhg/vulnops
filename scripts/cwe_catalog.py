@@ -146,3 +146,50 @@ def synthesis_cwe_errors(scan: Path, doc: dict, catalog: Catalog) -> list[str]:
             adv_cwes = a["cwe_ids"]
         errs.extend(validate_cwe_relations(f, catalog, stage="synthesis", advisory_cwes=adv_cwes))
     return errs
+
+
+def apply_cwe_reviews(finding: dict, reviews: list[dict] | None, catalog: Catalog) -> dict:
+    """Return the finding with independent CWE reviews applied; ValueError (with finding id) on problems."""
+    fid = finding.get("id", "?")
+    if "cwe_relations" not in finding:
+        return finding
+    pending = {}
+    for rv in reviews or []:
+        key = (rv.get("role"), rv.get("primitive_id"))
+        if key in pending:
+            raise ValueError(f"{fid} duplicate cwe review for {key}")
+        pending[key] = rv
+    out = []
+    for r in finding["cwe_relations"]:
+        r = dict(r)
+        if r.get("source") in ("advisory", "secret_table"):
+            if r.get("review") == "proposed":
+                r["review"] = "confirmed"
+        else:
+            rv = pending.pop((r.get("role"), r.get("primitive_id")), None)
+            if rv is None:
+                raise ValueError(f"{fid} missing cwe review for {(r.get('role'), r.get('primitive_id'))}")
+            outcome, new, old = rv.get("outcome"), rv.get("cwe_id"), r.get("cwe_id")
+            if outcome == "confirmed" and (new is None or new != old):
+                raise ValueError(f"{fid} confirmed cwe review must keep CWE-{old}")
+            if outcome == "corrected":
+                if new is None or new == old:
+                    raise ValueError(f"{fid} corrected cwe review needs a different non-null CWE")
+                r["corrected_from"] = old
+            if outcome == "no_precise_cwe":
+                if new is not None:
+                    raise ValueError(f"{fid} no_precise_cwe review must have null cwe_id")
+                r["corrected_from"] = None
+            if outcome not in ("confirmed", "corrected", "no_precise_cwe"):
+                raise ValueError(f"{fid} unknown cwe review outcome {outcome}")
+            r["cwe_id"], r["review"], r["rationale"] = new, outcome, rv["reason"]
+            if rv.get("evidence_refs"):
+                r["evidence_refs"] = rv["evidence_refs"]
+        out.append(r)
+    if pending:
+        raise ValueError(f"{fid} orphan cwe reviews {sorted(pending, key=str)}")
+    result = {**finding, "cwe_relations": out}
+    errs = validate_cwe_relations(result, catalog, stage="final")
+    if errs:
+        raise ValueError("; ".join(errs))
+    return result

@@ -939,6 +939,7 @@ normalized provider/model with every investigation/review contributor, not the
 publisher, lead or synthesizer. Effort alone is not diversity. Red reviewing Red
 is same-model fresh-context verification regardless of synthesis model.
 Aggregate diversity requires a nonempty accepted set with every finding diverse.
+Findings with a confirmed `accepted_risk` match show an "Accepted risk" label; `summary.accepted_risk` and `summary.accepted_risk_needs_rereview` count them separately and confirmed totals are unchanged.
 Keep integrity and assessment distinct: zero confirmed findings may accompany
 `substantially_unresolved`. Preserve actor paths, semantic transitions, scanner
 accounting, established capabilities, unresolved and unscheduled work, experiments,

@@ -800,6 +800,8 @@ Other exits fail. Primitive-only updates must be composed or explicitly deferred
 
 Every synthesized finding carries `cwe_relations` proposed from `config/cwe-catalog.json`, and `finalize-synthesis.py` rejects missing or invalid relations.
 
+Findings matching a mark in `triage/accepted-risk-snapshot.json` by fingerprint carry `accepted_risk` (confirmed or rejected); `finalize-synthesis.py` rejects a missing or non-candidate decision. Marks never hide or change findings.
+
 When required, launch top-level task `Synthesis` with agent
 `vulnops-synthesis`. It reads the evidence index, SAST verified findings, and
 intrusion results and writes only:

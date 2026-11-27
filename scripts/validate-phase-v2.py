@@ -17,6 +17,7 @@ from exploration_evidence import recon_evidence_quality
 from objective_contract import validate_investigation_document
 from dossier_contract import objective_assessments
 from cwe_catalog import finalize_cwe, load_catalog, synthesis_cwe_errors
+from accepted_risk import synthesis_accepted_risk_errors
 from synthesis_contract import semantic_synthesis
 from gap_dossier import (accepted_candidates, synthesis_selector, validate_unreviewed,
                          validate_review_admission)
@@ -344,6 +345,7 @@ def main()->int:
             for key in ("input_claims","non_promoted","unreviewed","evidence_quality","objective_assessments"):
                 if doc.get(key)!=expected.get(key):errors.append(f"synthesis {key} differs from canonical local accounting")
             errors.extend(synthesis_cwe_errors(scan,doc,load_catalog()))
+            errors.extend(synthesis_accepted_risk_errors(scan,doc))
         except (ValueError,OSError,KeyError,TypeError) as exc:errors.append(str(exc))
     elif phase=="final-verification":
         schema(root,"final-findings.schema.json",scan/"final-verification/findings.json",errors);final_doc=load(scan/"final-verification/findings.json",errors) or {};synthesis_items=[]

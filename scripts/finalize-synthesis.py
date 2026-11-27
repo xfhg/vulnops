@@ -17,6 +17,7 @@ from gap_dossier import (accepted, accepted_candidates, preserve_original, close
                          synthesis_selector, require_synthesis_publication)
 from synthesis_contract import semantic_synthesis
 from cwe_catalog import load_catalog, synthesis_cwe_errors
+from accepted_risk import synthesis_accepted_risk_errors
 from report_bundle import read_publication
 def now()->str:return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 def write(path:Path,doc:object)->None:
@@ -222,6 +223,7 @@ def main()->int:
         intrusion=json.loads((a.scan_base/"intrusion/intrusion-results.json").read_text())
         semantic_synthesis(a.scan_base,target,doc,index,intrusion,"",errors,context)
         errors.extend(synthesis_cwe_errors(a.scan_base,doc,load_catalog()))
+        errors.extend(synthesis_accepted_risk_errors(a.scan_base,doc))
         if errors:raise ValueError("; ".join(errors))
         if a.stage=="supplementary":preserve_original(original,doc)
         if a.stage=="original":

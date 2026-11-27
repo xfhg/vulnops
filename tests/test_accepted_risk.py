@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from accepted_risk import candidates, load_snapshot, synthesis_accepted_risk_errors  # noqa: E402
+from accepted_risk import candidates, finalize_accepted_risk, load_snapshot, synthesis_accepted_risk_errors  # noqa: E402
 from test_triage_store import finding  # noqa: E402
 from triage_store import fingerprint  # noqa: E402
 
@@ -20,7 +20,8 @@ MID = "a" * 32
 
 def write_snap(scan, f=None, cwe=639, mark_id=MID):
     d = scan / "triage"; d.mkdir(exist_ok=True)
-    mark = {"mark_id": mark_id, "fingerprint": fingerprint(f or finding()), "origin_primary_cwe": cwe}
+    mark = {"mark_id": mark_id, "fingerprint": fingerprint(f or finding()), "origin_primary_cwe": cwe,
+            "reason": "tracked", "marked_at": "2026-01-01T00:00:00Z", "origin_run_id": "run-0", "origin_finding_id": "F-009"}
     (d / "accepted-risk-snapshot.json").write_text(json.dumps({"schema_version": "2.0", "limitation": None, "marks": [mark]}))
 
 
@@ -95,3 +96,65 @@ def test_cli_candidates(tmp_path):
     r = subprocess.run([sys.executable, str(ROOT / "scripts/accepted_risk.py"), "candidates", str(tmp_path)],
                        capture_output=True, text=True, env={**os.environ, "VULNOPS_CONFIG_PATH": "config.toml.example"})
     assert r.returncode == 0 and json.loads(r.stdout)["candidates"][0]["mark_id"] == MID
+
+
+REV = {"outcome": "holds", "reason": "same root cause, severity unchanged"}
+
+
+def fin(match="confirmed", **over):
+    return finding(severity="high", accepted_risk=dec(match), **over)
+
+
+def test_confirmed_match_requires_review_and_copies_mark(tmp_path):
+    write_snap(tmp_path)
+    c = fin()
+    out = finalize_accepted_risk(tmp_path, c, {"accepted_risk_review": REV}, dict(c))
+    ar = out["accepted_risk"]
+    assert ar["review"] == "holds" and ar["review_reason"] == REV["reason"] and ar["match"] == "confirmed"
+    assert (ar["mark_reason"], ar["marked_at"], ar["origin_run_id"], ar["origin_finding_id"]) == (
+        "tracked", "2026-01-01T00:00:00Z", "run-0", "F-009")
+    with pytest.raises(ValueError, match="F-001"):
+        finalize_accepted_risk(tmp_path, c, {}, dict(c))
+
+
+def test_needs_rereview_keeps_verdict_and_severity(tmp_path):
+    write_snap(tmp_path)
+    c = fin(); f = dict(c)
+    out = finalize_accepted_risk(tmp_path, c, {"accepted_risk_review": {**REV, "outcome": "needs_rereview"}}, f)
+    assert out["accepted_risk"]["review"] == "needs_rereview"
+    strip = lambda d: {k: v for k, v in d.items() if k != "accepted_risk"}
+    assert strip(out) == strip(c)
+
+
+def test_rejected_match_has_null_review_and_forbids_one(tmp_path):
+    write_snap(tmp_path)
+    c = fin("rejected")
+    ar = finalize_accepted_risk(tmp_path, c, {}, dict(c))["accepted_risk"]
+    assert ar["review"] is None and ar["review_reason"] is None
+    with pytest.raises(ValueError, match="orphan accepted_risk_review"):
+        finalize_accepted_risk(tmp_path, c, {"accepted_risk_review": REV}, dict(c))
+
+
+def test_no_candidate_decision_strips_stray_copy(tmp_path):
+    write_snap(tmp_path)
+    c = finding(); f = {**c, "accepted_risk": dec()}
+    assert "accepted_risk" not in finalize_accepted_risk(tmp_path, c, {}, f)
+    with pytest.raises(ValueError, match="orphan accepted_risk_review"):
+        finalize_accepted_risk(tmp_path, c, {"accepted_risk_review": REV}, f)
+
+
+def test_corrected_finding_keeps_synthesis_decision(tmp_path):
+    write_snap(tmp_path)
+    c = fin()
+    corrected = {**c, "root_causes": [{**c["root_causes"][0], "file": "other.py"}], "accepted_risk": dec("rejected")}
+    out = finalize_accepted_risk(tmp_path, c, {"status": "corrected", "corrected_finding": corrected, "accepted_risk_review": REV}, corrected)
+    assert out["accepted_risk"]["match"] == "confirmed"
+    with pytest.raises(ValueError, match="F-001"):
+        finalize_accepted_risk(tmp_path, c, {"status": "corrected", "corrected_finding": corrected}, corrected)
+
+
+def test_unknown_mark_raises(tmp_path):
+    write_snap(tmp_path, mark_id="c" * 32)
+    c = fin()
+    with pytest.raises(ValueError, match="mark"):
+        finalize_accepted_risk(tmp_path, c, {"accepted_risk_review": REV}, dict(c))

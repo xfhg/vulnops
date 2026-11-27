@@ -4,6 +4,7 @@
   "type": "object", "additionalProperties": false,
   "required": ["schema_version","finding_id","status","closure_reason","evidence_refs","primitive_results","transition_results","joint_conditions","corrections","corrected_finding","actor","model","model_diversity","dossier_review","objective_results"],
   "properties": {
+    "accepted_risk_review": {"type":"object","additionalProperties":false,"required":["outcome","reason"],"properties":{"outcome":{"enum":["holds","needs_rereview"]},"reason":{"type":"string","minLength":1,"maxLength":8000}}},
     "cwe_reviews": {"type": "array", "maxItems": 64, "items": {"type": "object", "additionalProperties": false, "required": ["role","primitive_id","outcome","cwe_id","reason","evidence_refs"], "properties": {"role": {"enum": ["primary","step"]}, "primitive_id": {"type": ["string","null"]}, "outcome": {"enum": ["confirmed","corrected","no_precise_cwe"]}, "cwe_id": {"type": ["integer","null"], "minimum": 1}, "reason": {"type": "string", "minLength": 1, "maxLength": 8000}, "evidence_refs": {"type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1, "maxLength": 512}}}}},
     "assessment_context": {"$ref": "evidence-accounting.schema.json#/$defs/assessmentContext"},
     "schema_version": {"const": "2.0"}, "finding_id": {"type": "string", "pattern": "^F-[0-9]{3}$"},

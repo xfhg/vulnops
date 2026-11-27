@@ -874,6 +874,7 @@ Every verifier must:
 - record `assessment_context: {attempt_id: context.attempt_id}` only after actually
   challenging the effective claim against current source;
 - challenge every `source: model` CWE relation of the effective finding and return `cwe_reviews`;
+- for a finding with a confirmed `accepted_risk` match, return `accepted_risk_review` (`holds` or `needs_rereview`): same finding and not worse, never acceptability;
 - write one result under `final-verification/results/<finding-id>.json`;
 - record its canonical `actor` and full assigned `model`, and compute
   finding-specific `model_diversity` against every effective contributor; and

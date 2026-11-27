@@ -17,7 +17,7 @@ from exploration_evidence import recon_evidence_quality
 from objective_contract import validate_investigation_document
 from dossier_contract import objective_assessments
 from cwe_catalog import finalize_cwe, load_catalog, synthesis_cwe_errors
-from accepted_risk import synthesis_accepted_risk_errors
+from accepted_risk import finalize_accepted_risk, synthesis_accepted_risk_errors
 from synthesis_contract import semantic_synthesis
 from gap_dossier import (accepted_candidates, synthesis_selector, validate_unreviewed,
                          validate_review_admission)
@@ -178,6 +178,7 @@ def validate_final_results(root:Path,scan:Path,target:Path,context:dict,final:di
                 finding["verification"]={**finding["verification"],"level":"environment_required"}
                 finding["closure_rationale"]=result["closure_reason"]
             finding=finalize_cwe(scan,candidate,result,finding,load_catalog())
+            finding=finalize_accepted_risk(scan,candidate,result,finding)
             finding.update(verdict="needs_environment" if finding["status"]=="needs_environment" else "confirmed",
                            model_diversity=finding_diversity(finding["contributors"],result["model"]),independent_verification_ref=ref)
             if assessment_ref(context):finding["assessment_context"]=assessment_ref(context)

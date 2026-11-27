@@ -14,6 +14,7 @@ from dossier_contract import validate_dossier, validate_dossier_review, objectiv
 from artifact_policy import publication_content_error
 from run_lifecycle import assessment_ref, current_assessment, routing_for_artifact, require_active_phase
 from cwe_catalog import finalize_cwe, load_catalog
+from accepted_risk import finalize_accepted_risk
 from gap_dossier import (accepted_candidates, supplementary_only, unreviewed_row,
                          validate_unreviewed, require_cohort, synthesis_selector, validate_review_admission)
 SAFE=re.compile(r"^F-[0-9]{3}$")
@@ -228,7 +229,7 @@ def main()->int:
             rejections.append(rejection)
             continue
         if status=="needs_environment":finding["status"]="needs_environment"; finding["verification"]={**finding["verification"],"level":"environment_required"}; finding["closure_rationale"]=str(result.get("closure_reason"))
-        try:finding=finalize_cwe(a.scan_base,candidate,result,finding,load_catalog())
+        try:finding=finalize_cwe(a.scan_base,candidate,result,finding,load_catalog()); finding=finalize_accepted_risk(a.scan_base,candidate,result,finding)
         except ValueError as exc:errors.append(f"{fid}: {exc}");continue
         finding["verdict"]="needs_environment" if finding.get("status")=="needs_environment" else "confirmed"; finding["model_diversity"]=finding_diversity(finding["contributors"],verifier); finding["independent_verification_ref"]=ref; findings.append(finding)
     extras={x.stem for x in (a.scan_base/"final-verification/results").glob("*.json")}-set(ids)

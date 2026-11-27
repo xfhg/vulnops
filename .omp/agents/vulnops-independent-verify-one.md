@@ -117,6 +117,8 @@ and closure_rationale=closure_reason projection used by effective_assessment.
 
 Challenge every `source: model` CWE relation of the effective finding and return `cwe_reviews` (role, primitive_id, outcome confirmed/corrected/no_precise_cwe, final cwe_id, reason, evidence_refs) per the CWE mapping skill.
 
+When the finding carries `accepted_risk` with `match: confirmed`, also return `accepted_risk_review: {outcome: holds|needs_rereview, reason}` comparing it with the snapshot mark's origin (`triage/accepted-risk-snapshot.json`): `needs_rereview` when it is not the same finding or it has got worse (severity up, new impact, changed root cause). Never judge whether the risk is acceptable, and never let the mark change your verdict, severity or other reviews.
+
 Challenge local component/example/step IDs, repository attribution, source
 excerpt fidelity and declared safe substitutions. Remove an unsupported optional
 service name by correcting to null/unknown with a precise limitation, not by

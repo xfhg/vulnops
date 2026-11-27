@@ -58,6 +58,30 @@ def synthesis_accepted_risk_errors(scan: Path, doc: dict) -> list[str]:
     return errors
 
 
+def finalize_accepted_risk(scan: Path, candidate: dict, result: dict, finding: dict) -> dict:
+    """Final accepted_risk from the Synthesis decision plus the verifier's review; never touches verdict/severity."""
+    fid = candidate.get("id")
+    dec = candidate.get("accepted_risk")
+    review = result.get("accepted_risk_review")
+    out = {k: v for k, v in finding.items() if k != "accepted_risk"}
+    confirmed = isinstance(dec, dict) and dec.get("match") == "confirmed"
+    if review is not None and not confirmed:
+        raise ValueError(f"{fid}: orphan accepted_risk_review without a confirmed accepted-risk match")
+    if not isinstance(dec, dict):
+        return out
+    if confirmed and review is None:
+        raise ValueError(f"{fid}: confirmed accepted-risk match requires accepted_risk_review")
+    mark = next((m for m in load_snapshot(scan)["marks"] if m["mark_id"] == dec.get("mark_id")), None)
+    if mark is None:
+        raise ValueError(f"{fid}: accepted-risk mark {dec.get('mark_id')} is not in the snapshot")
+    out["accepted_risk"] = {
+        "mark_id": dec["mark_id"], "match": dec["match"], "reason": dec["reason"],
+        "review": review["outcome"] if review else None, "review_reason": review["reason"] if review else None,
+        "mark_reason": mark.get("reason"), "marked_at": mark.get("marked_at"),
+        "origin_run_id": mark.get("origin_run_id"), "origin_finding_id": mark.get("origin_finding_id")}
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)

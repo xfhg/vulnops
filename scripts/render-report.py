@@ -12,6 +12,7 @@ from artifact_policy import DEFAULT_ARTIFACT_LIMIT, artifact_size_limit, publica
 from dossier_contract import dossier_hash, dossier_evidence_groups, validate_publication_schema, ASPECTS
 from evidence_refs import _parts, artifact_value, EvidenceIssue, SCAN_NAMESPACES
 from cwe_catalog import load_catalog
+from accepted_risk import load_snapshot
 from run_lifecycle import report_assessment, require_active_phase
 SEVERITIES=("critical","high","medium","low","informational")
 ORIGINS=("standalone_known","known_impact_expansion","composite_chain","independent_discovery","cross_evidence_discovery")
@@ -133,6 +134,13 @@ def cwe_line(finding:dict,catalog)->str|None:
         parts.append((f"{markdown(r['primitive_id'])}: " if r["role"]=="step" and r.get("primitive_id") else "")+text)
     return "**CWE:** "+"; ".join(parts) if parts else None
 
+def accepted_risk_line(finding:dict)->str|None:
+    a=finding.get("accepted_risk")
+    if not isinstance(a,dict) or a.get("match")!="confirmed" or a.get("review") not in ("holds","needs_rereview"):return None
+    head="**Accepted risk:** " if a["review"]=="holds" else "**Accepted risk (needs re-review):** "
+    return (f"{head}{markdown(a['mark_reason'])} — previously accepted as {markdown(a['origin_run_id'])}/{markdown(a['origin_finding_id'])}; "
+            f"{'still holds' if a['review']=='holds' else 'changed'}: {markdown(a['review_reason'])}")
+
 def finding_lines(finding:dict,scan:Path,repositories:list[dict])->list[str]:
     references={}
     def cite(refs):
@@ -143,6 +151,7 @@ def finding_lines(finding:dict,scan:Path,repositories:list[dict])->list[str]:
            f"**{markdown(finding['severity'])}** | "
            f"**{markdown(finding['verdict'])}** | Confidence: {markdown(finding['confidence'])}","",
            *([cwe,""] if (cwe:=cwe_line(finding,load_catalog())) else []),
+           *([al,""] if (al:=accepted_risk_line(finding)) else []),
            markdown(finding["attack_summary"]),"",
            "**Execution:** "+execution_label(finding)+".","",
            "#### Affected code and services",""]
@@ -292,6 +301,8 @@ def render_markdown(report:dict,scan:Path)->str:
            "A completed workflow is not proof of exhaustive safety.","",
            f"**Confirmed within assessed scope:** {summary['confirmed']} | "
            f"**Environment required (unconfirmed):** {summary['needs_environment']} | **Rejected:** {summary['rejected']}","",
+           *([f"**Accepted risk:** {summary['accepted_risk']} | **Accepted risk needing re-review:** {summary['accepted_risk_needs_rereview']}",""]
+             if summary.get("accepted_risk",0)+summary.get("accepted_risk_needs_rereview",0) else []),
            " | ".join(f"**{severity.capitalize()}:** {summary[severity]}" for severity in SEVERITIES),"",
            "Publication performs no new source assessment. Later-source applicability is not revalidated. "
            "Source-established outcomes are not executed compromises. Proposed fixes are not passing tests.","",
@@ -721,6 +732,8 @@ def main()->int:
     aggregate=diversity_summary(findings)
     summary={"total":len(findings),"rejected":len(rejections),"confirmed":sum(x.get("verdict")=="confirmed" for x in findings),"needs_environment":sum(x.get("verdict")=="needs_environment" for x in findings),**{x:0 for x in SEVERITIES},**{x:0 for x in ORIGINS}}
     summary["unreviewed"]=len(projection["unreviewed"])
+    summary["accepted_risk"]=sum((x.get("accepted_risk") or {}).get("match")=="confirmed" and (x.get("accepted_risk") or {}).get("review")=="holds" for x in findings)
+    summary["accepted_risk_needs_rereview"]=sum((x.get("accepted_risk") or {}).get("match")=="confirmed" and (x.get("accepted_risk") or {}).get("review")=="needs_rereview" for x in findings)
     rendered=[]
     for finding in findings:
         if finding["verdict"]=="confirmed":
@@ -728,6 +741,9 @@ def main()->int:
         rendered.append(dict(finding))
     limitations=[*assessment["limitations"],*support_limitations,
         "Publication performs no new source assessment; accepted verdicts apply to recorded assessed scopes. Later-source applicability and coverage of newly added components are not revalidated."]
+    try:
+        if (snapshot_limit:=load_snapshot(a.scan_base).get("limitation")):limitations.append(clean(snapshot_limit))
+    except ValueError:limitations.append("accepted-risk snapshot unreadable")
     if routing is None:limitations.append("The original aggregate model-routing assignment is unavailable; per-finding contributors and independent-review selectors remain recorded.")
     if not findings:limitations.append("No accepted findings demonstrate model diversity; both diversity counts are zero.")
     elif aggregate["diversity_counts"]["same_model"]:limitations.append("Some findings used same-model fresh-context verification: the reviewer matches at least one relied-upon investigator or candidate reviewer. Synthesis and reasoning effort do not create diversity.")

@@ -978,7 +978,7 @@ Deliver the sanitized report and canonical phase directories (`repo-context/`,
 `final-verification/`, `report/`), preserving relative layout and supporting
 records. New completed products carry publication identity/provenance in canonical
 JSON and do not require mutable manifests or task ledgers. Include
-`gap-exploration/` and all canonical supporting records when present; legacy
+`gap-exploration/`, `triage/` and all canonical supporting records when present; legacy
 completed inputs remain readable without rewriting them. Omit source, runtime
 state, credentials, raw output and recovery archives. Markdown alone is not
 complete evidence. Link whole JSON artifacts and name record IDs separately;

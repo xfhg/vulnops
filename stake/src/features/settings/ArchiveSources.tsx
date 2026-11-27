@@ -20,7 +20,7 @@ export interface ArchiveSourcesProps {
 async function downloadMarks(blob: Blob) {
   const url = URL.createObjectURL(blob), a = document.createElement('a');
   a.href = url; a.download = `vulnops-accepted-risk-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 export const archiveSize = (bytes: number) => bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KiB` : `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 export function importLabel(state: ArchiveState) {

@@ -5,7 +5,7 @@ const WS = '\\u0009\\u000a\\u000b\\u000c\\u000d\\u001c\\u001d\\u001e\\u001f\\u00
 const runs = new RegExp(`[${WS}]+`, 'g'), edges = new RegExp(`^[${WS}]+|[${WS}]+$`, 'g');
 const func = (scope: string): string => scope.replace(runs, ' ').replace(edges, '').replace(/\([^()]*\)$/, '').replace(edges, '');
 // Python json.dumps default: ensure_ascii, lowercase hex per UTF-16 unit.
-const pyJson = (s: string): string => JSON.stringify(s).replace(/[\u0080-￿]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const pyJson = (s: string): string => JSON.stringify(s).replace(/[\u007f-￿]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /** Must match scripts/triage_store.py fingerprint() byte for byte. */
 export async function fingerprint(raw: RawFinding): Promise<string> {

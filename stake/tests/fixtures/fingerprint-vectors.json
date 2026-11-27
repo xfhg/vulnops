@@ -259,6 +259,28 @@
         "finding_kind": "chain"
       },
       "fingerprint": "v1:fa61937ff2f2c928609f44bff04f25e1f86635d783d00adec2aa3b52251f7a42"
+    },
+    {
+      "finding": {
+        "root_causes": [
+          {
+            "file": "src/a.py",
+            "scope": "appr\u007fove"
+          }
+        ],
+        "trace": [
+          {
+            "kind": "entrypoint",
+            "scope": "handler"
+          },
+          {
+            "kind": "sink",
+            "scope": "commit(x)"
+          }
+        ],
+        "finding_kind": "code"
+      },
+      "fingerprint": "v1:d6402661d227bd725e640a67c1c8665780f595b8f2a132a068dc18b943afc018"
     }
   ]
 }

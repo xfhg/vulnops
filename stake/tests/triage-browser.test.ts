@@ -17,6 +17,12 @@ describe('BrowserTriageStore', () => {
     expect(a.reason).toBe('reason');
     expect(await store.entries()).toHaveLength(1);
   });
+  it('rejects accepting an equal-fingerprint finding that is already marked elsewhere', async () => {
+    const { store } = open();
+    const a = await store.accept(finding('F-001'), 'app', 'r');
+    expect((await store.accept(finding('F-001'), 'app', 'r')).mark_id).toBe(a.mark_id);
+    await expect(store.accept(finding('F-002'), 'app', 'r')).rejects.toThrow('Already accepted as audit-fixture/F-001. Withdraw it there, or use local mode for cross-run labels.');
+  });
   it('rejects blank reason', async () => {
     const { store } = open();
     await expect(store.accept(finding(), 'app', '  ')).rejects.toThrow('A reason is required.');

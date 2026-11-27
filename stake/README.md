@@ -180,4 +180,4 @@ Data requests carry `X-Stake-Workspace`. Missing generations return `428 reload_
 
 ## Accepted-risk marks
 
-In local mode, open an assessed finding from an ordinary audit and choose **Accept risk** with a required reason; **Withdraw** reverses it. A mark is a label only: it never hides a finding or changes counts or filters. Advantage and historical records cannot be marked. Marks exported from the browser can be loaded with **Import marks** in Settings. Browser-mode marking and export are not available yet.
+In local mode, open an assessed finding from an ordinary audit and choose **Accept risk** with a required reason; **Withdraw** reverses it. A mark is a label only: it never hides a finding or changes counts or filters. Advantage and historical records cannot be marked. Marks exported from the browser can be loaded with **Import marks** in Settings. In browser mode, marks are stored in this browser (IndexedDB) and a label shows only on the exact marked finding; **Export marks** in Settings downloads a file that local mode's **Import marks** accepts.

@@ -209,13 +209,13 @@ def _mark(row) -> dict:
 def snapshot(con, application: str) -> dict:
     rows = con.execute(
         "SELECT m.mark_id, m.fingerprint, m.reason, m.marked_at, m.imported_from_export, m.origin_run_id,"
-        " m.origin_finding_id, f.title, f.severity, f.primary_cwe, f.cwe_relations FROM mark m"
+        " m.origin_finding_id, f.title, f.severity, f.primary_cwe, f.cwe_relations, f.embedding_text FROM mark m"
         " LEFT JOIN finding f ON f.run_id = m.origin_run_id AND f.finding_id = m.origin_finding_id"
         " WHERE m.application = ? AND m.withdrawn_at IS NULL ORDER BY m.marked_at, m.mark_id", (application,)).fetchall()
     marks = [{"mark_id": r[0], "fingerprint": r[1], "reason": r[2], "marked_at": r[3],
               "imported_from_export": bool(r[4]), "origin_run_id": r[5], "origin_finding_id": r[6],
               "origin_title": r[7], "origin_severity": r[8], "origin_primary_cwe": r[9],
-              "origin_cwe_relations": json.loads(r[10]) if r[10] else []} for r in rows]
+              "origin_cwe_relations": json.loads(r[10]) if r[10] else [], "origin_summary": r[11]} for r in rows]
     return {"schema_version": "2.0", "application": application, "generated_at": _now(),
             "limitation": None, "marks": marks}
 
@@ -231,7 +231,7 @@ def write_snapshot(root: Path, application: str, out: Path, db: str | None = Non
                 doc = snapshot(con, application)
             finally:
                 con.close()
-    except (TriageError, sqlite3.Error) as exc:
+    except (ValueError, OSError, sqlite3.Error) as exc:  # TriageError is a ValueError; never block init
         doc["limitation"] = f"triage.db unreadable: {exc}"[:1000]
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)

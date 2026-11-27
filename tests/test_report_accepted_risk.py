@@ -47,9 +47,18 @@ class ReportAcceptedRisk(base.ReportDossiers):
         r = self.render()
         self.assertEqual(r.returncode, 0, r.stderr)
         marked = self.report()["summary"]
-        for key in ("confirmed", "total", "critical", "high", "medium", "low", "info"):
+        for key in ("confirmed", "total", "critical", "high", "medium", "low", "informational"):
             self.assertEqual(plain.get(key), marked.get(key), key)
         self.assertEqual((plain["accepted_risk"], marked["accepted_risk"], marked["accepted_risk_needs_rereview"]), (0, 1, 0))
+
+    def test_header_count_line(self):
+        self.assertEqual(self.render().returncode, 0)
+        md = lambda: (self.scan / "report/security-report.md").read_text()
+        self.assertNotIn("**Accepted risk (of all reported findings):**", md())
+        self.finding["accepted_risk"] = ar()
+        shutil.rmtree(self.scan / "report")
+        self.assertEqual(self.render().returncode, 0)
+        self.assertIn("**Accepted risk (of all reported findings):** 1 | **Accepted risk needing re-review:** 0", md())
 
     def test_snapshot_limitation_listed(self):
         self.save("triage/accepted-risk-snapshot.json", {"marks": [], "limitation": "triage.db unreadable: x"})

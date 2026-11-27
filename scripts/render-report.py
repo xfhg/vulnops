@@ -12,7 +12,7 @@ from artifact_policy import DEFAULT_ARTIFACT_LIMIT, artifact_size_limit, publica
 from dossier_contract import dossier_hash, dossier_evidence_groups, validate_publication_schema, ASPECTS
 from evidence_refs import _parts, artifact_value, EvidenceIssue, SCAN_NAMESPACES
 from cwe_catalog import load_catalog
-from accepted_risk import load_snapshot
+from accepted_risk import load_snapshot, accepted_risk_counts
 from run_lifecycle import report_assessment, require_active_phase
 SEVERITIES=("critical","high","medium","low","informational")
 ORIGINS=("standalone_known","known_impact_expansion","composite_chain","independent_discovery","cross_evidence_discovery")
@@ -301,7 +301,7 @@ def render_markdown(report:dict,scan:Path)->str:
            "A completed workflow is not proof of exhaustive safety.","",
            f"**Confirmed within assessed scope:** {summary['confirmed']} | "
            f"**Environment required (unconfirmed):** {summary['needs_environment']} | **Rejected:** {summary['rejected']}","",
-           *([f"**Accepted risk:** {summary['accepted_risk']} | **Accepted risk needing re-review:** {summary['accepted_risk_needs_rereview']}",""]
+           *([f"**Accepted risk (of all reported findings):** {summary['accepted_risk']} | **Accepted risk needing re-review:** {summary['accepted_risk_needs_rereview']}",""]
              if summary.get("accepted_risk",0)+summary.get("accepted_risk_needs_rereview",0) else []),
            " | ".join(f"**{severity.capitalize()}:** {summary[severity]}" for severity in SEVERITIES),"",
            "Publication performs no new source assessment. Later-source applicability is not revalidated. "
@@ -732,8 +732,7 @@ def main()->int:
     aggregate=diversity_summary(findings)
     summary={"total":len(findings),"rejected":len(rejections),"confirmed":sum(x.get("verdict")=="confirmed" for x in findings),"needs_environment":sum(x.get("verdict")=="needs_environment" for x in findings),**{x:0 for x in SEVERITIES},**{x:0 for x in ORIGINS}}
     summary["unreviewed"]=len(projection["unreviewed"])
-    summary["accepted_risk"]=sum((x.get("accepted_risk") or {}).get("match")=="confirmed" and (x.get("accepted_risk") or {}).get("review")=="holds" for x in findings)
-    summary["accepted_risk_needs_rereview"]=sum((x.get("accepted_risk") or {}).get("match")=="confirmed" and (x.get("accepted_risk") or {}).get("review")=="needs_rereview" for x in findings)
+    summary.update(accepted_risk_counts(findings))
     rendered=[]
     for finding in findings:
         if finding["verdict"]=="confirmed":

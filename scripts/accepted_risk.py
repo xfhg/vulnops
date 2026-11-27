@@ -23,6 +23,12 @@ def load_snapshot(scan: Path) -> dict:
     return doc
 
 
+def accepted_risk_counts(findings: list[dict]) -> dict:
+    n = lambda review: sum((x.get("accepted_risk") or {}).get("match") == "confirmed"
+                           and (x.get("accepted_risk") or {}).get("review") == review for x in findings)
+    return {"accepted_risk": n("holds"), "accepted_risk_needs_rereview": n("needs_rereview")}
+
+
 def candidates(snapshot: dict, findings: list[dict]) -> list[dict]:
     by_fp: dict[str, list[dict]] = {}
     for m in snapshot["marks"]:

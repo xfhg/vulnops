@@ -17,7 +17,7 @@ from exploration_evidence import recon_evidence_quality
 from objective_contract import validate_investigation_document
 from dossier_contract import objective_assessments
 from cwe_catalog import finalize_cwe, load_catalog, synthesis_cwe_errors
-from accepted_risk import finalize_accepted_risk, synthesis_accepted_risk_errors
+from accepted_risk import accepted_risk_counts,finalize_accepted_risk, synthesis_accepted_risk_errors
 from synthesis_contract import semantic_synthesis
 from gap_dossier import (accepted_candidates, synthesis_selector, validate_unreviewed,
                          validate_review_admission)
@@ -396,6 +396,7 @@ def main()->int:
                 expected_counts[severity]=sum(row["severity"]==severity for row in confirmed)
             for origin in module.ORIGINS:
                 expected_counts[origin]=sum(row["origin"]==origin for row in confirmed)
+            expected_counts.update(accepted_risk_counts(projection["findings"]))
             for key,value in expected_counts.items():
                 if summary.get(key)!=value:errors.append(f"report summary.{key} differs from accepted assessment projection")
             if (scan/"report/security-report.md").read_text(encoding="utf-8")!=module.render_markdown(report,scan):

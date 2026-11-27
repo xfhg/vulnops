@@ -389,6 +389,8 @@ def test_snapshot_lists_active_marks_with_origin(tmp_path):
     assert [m["mark_id"] for m in doc["marks"]] == [keep["mark_id"]] and doc["limitation"] is None
     m = doc["marks"][0]
     assert (m["origin_title"], m["origin_primary_cwe"], m["origin_severity"]) == ("Order approval skips ownership", 639, "high")
+    assert m["origin_summary"] == con.execute("SELECT embedding_text FROM finding WHERE finding_id='F-001'").fetchone()[0]
+    assert m["origin_summary"] and "Order approval skips ownership" in m["origin_summary"]
     assert snapshot(con, "other")["marks"] == []
 
 
@@ -408,3 +410,14 @@ def test_write_snapshot_unreadable_db_records_limitation(tmp_path):
     written = json.loads(out.read_text())
     assert written["marks"] == [] and written["limitation"].startswith("triage.db unreadable: ")
     _validate_snapshot(written)
+
+
+def test_write_snapshot_invalid_cwe_relations_json_records_limitation(tmp_path):
+    db, out = tmp_path / "t.db", tmp_path / "snap.json"
+    con = connect(db)
+    index_run(con, scan(tmp_path, [finding()]))
+    add_mark(con, "run-1", "F-001", "accepted")
+    con.execute("UPDATE finding SET cwe_relations='{bad'"); con.commit(); con.close()
+    write_snapshot(tmp_path, "shop", out, str(db))
+    written = json.loads(out.read_text())
+    assert written["marks"] == [] and written["limitation"].startswith("triage.db unreadable: ")

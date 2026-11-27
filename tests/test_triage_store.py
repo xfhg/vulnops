@@ -12,7 +12,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from cwe_catalog import load_catalog  # noqa: E402
 from triage_store import (TriageError, add_mark, connect, embedding_text, fingerprint,  # noqa: E402
-                          import_marks, index_run, list_marks, primary_cwe, resolve_db_path, status, withdraw_mark)
+                          import_marks, index_run, list_marks, primary_cwe, resolve_db_path, snapshot, status,
+                          withdraw_mark, write_snapshot)
 
 
 def finding(**over):
@@ -59,7 +60,7 @@ def test_fingerprint_and_text_tolerate_legacy_finding():
 
 def test_connect_creates_schema_wal_and_cwe_table(tmp_path):
     con = connect(tmp_path / "triage" / "triage.db")
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert con.execute("PRAGMA user_version").fetchone()[0] == 2
     assert con.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")} >= {"cwe", "finding", "mark"}
     name, version = con.execute("SELECT name, catalog_version FROM cwe WHERE cwe_id=89").fetchone()
@@ -257,7 +258,7 @@ def test_connect_refuses_newer_schema_and_refreshes_stale_catalog(tmp_path):
     con = connect(db); con.execute("UPDATE cwe SET catalog_version='old'"); con.commit(); con.close()
     con = connect(db)
     assert {r[0] for r in con.execute("SELECT DISTINCT catalog_version FROM cwe")} == {load_catalog().version}
-    con.execute("PRAGMA user_version = 2"); con.close()
+    con.execute("PRAGMA user_version = 3"); con.close()
     with pytest.raises(TriageError): connect(db)
 
 
@@ -339,3 +340,71 @@ def test_fingerprint_vectors_match_committed_file():
     assert len(vectors) >= 8
     for v in vectors:
         assert fingerprint(v["finding"]) == v["fingerprint"], v["finding"]
+
+
+def _validate_snapshot(doc):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("validator", ROOT / "scripts/validate-json.py")
+    module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+    schema = json.loads((ROOT / "schemas/v2/accepted-risk-snapshot.schema.json").read_text())
+    assert module.Validator(schema).collect(doc, schema) == []
+
+
+V1_FINDING = """CREATE TABLE finding (run_id TEXT NOT NULL, finding_id TEXT NOT NULL, application TEXT NOT NULL,
+  fingerprint TEXT NOT NULL, finding_kind TEXT NOT NULL, primary_cwe INTEGER, title TEXT NOT NULL,
+  embedding_text TEXT NOT NULL, cwe_relations TEXT NOT NULL, indexed_at TEXT NOT NULL,
+  PRIMARY KEY (run_id, finding_id))"""
+
+
+def test_schema_v1_db_migrates_to_v2_keeping_marks(tmp_path):
+    import triage_store
+    path = tmp_path / "t.db"
+    raw = sqlite3.connect(path)
+    for stmt in filter(str.strip, triage_store.SCHEMA.split(";\n")):
+        raw.execute(V1_FINDING if stmt.strip().startswith("CREATE TABLE finding") else stmt)
+    raw.execute("PRAGMA user_version = 1")
+    raw.execute("INSERT INTO finding VALUES ('r','F-1','shop','v1:x','code',NULL,'t','e','[]','now')")
+    raw.execute("INSERT INTO mark VALUES ('m1','shop','v1:x','r','F-1','accepted_risk','why','now',0,NULL)")
+    raw.commit(); raw.close()
+    con = connect(path)
+    assert con.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert [m["mark_id"] for m in list_marks(con)] == ["m1"]
+    assert con.execute("SELECT severity FROM finding").fetchone() == (None,)
+
+
+def test_index_run_stores_severity(tmp_path):
+    con = connect(tmp_path / "t.db")
+    index_run(con, scan(tmp_path, [finding(severity="high"), finding(id="F-002", severity=5)]))
+    assert dict(con.execute("SELECT finding_id, severity FROM finding")) == {"F-001": "high", "F-002": None}
+
+
+def test_snapshot_lists_active_marks_with_origin(tmp_path):
+    con = connect(tmp_path / "t.db")
+    index_run(con, scan(tmp_path, [finding(severity="high"), finding(id="F-002", root_causes=[
+        {"file": "a.py", "line": 1, "scope": "other", "mechanism": "m"}])]))
+    keep = add_mark(con, "run-1", "F-001", "accepted")["mark"]
+    gone = add_mark(con, "run-1", "F-002", "temporary")["mark"]
+    withdraw_mark(con, gone["mark_id"])
+    doc = snapshot(con, "shop")
+    assert [m["mark_id"] for m in doc["marks"]] == [keep["mark_id"]] and doc["limitation"] is None
+    m = doc["marks"][0]
+    assert (m["origin_title"], m["origin_primary_cwe"], m["origin_severity"]) == ("Order approval skips ownership", 639, "high")
+    assert snapshot(con, "other")["marks"] == []
+
+
+def test_write_snapshot_without_db_does_not_create_it(tmp_path):
+    db, out = tmp_path / "t.db", tmp_path / "x/snap.json"
+    doc = write_snapshot(tmp_path, "shop", out, str(db))
+    written = json.loads(out.read_text())
+    assert written["marks"] == [] and written["limitation"] is None and doc["marks"] == []
+    assert not db.exists()
+    _validate_snapshot(written)
+
+
+def test_write_snapshot_unreadable_db_records_limitation(tmp_path):
+    db, out = tmp_path / "t.db", tmp_path / "snap.json"
+    db.write_bytes(b"not sqlite")
+    write_snapshot(tmp_path, "shop", out, str(db))
+    written = json.loads(out.read_text())
+    assert written["marks"] == [] and written["limitation"].startswith("triage.db unreadable: ")
+    _validate_snapshot(written)

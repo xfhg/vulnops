@@ -16,7 +16,7 @@ from pathlib import Path
 
 from cwe_catalog import Catalog, load_catalog
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 FINGERPRINT_VERSION = "v1"
 EXPORT_SCHEMA = "vulnops.triage-export.v1"
 
@@ -26,7 +26,7 @@ CREATE TABLE cwe (cwe_id INTEGER PRIMARY KEY, catalog_version TEXT NOT NULL, kin
   children TEXT NOT NULL, description TEXT, extended_description TEXT, embedding_text TEXT NOT NULL);
 CREATE TABLE finding (run_id TEXT NOT NULL, finding_id TEXT NOT NULL, application TEXT NOT NULL,
   fingerprint TEXT NOT NULL, finding_kind TEXT NOT NULL, primary_cwe INTEGER, title TEXT NOT NULL,
-  embedding_text TEXT NOT NULL, cwe_relations TEXT NOT NULL, indexed_at TEXT NOT NULL,
+  embedding_text TEXT NOT NULL, cwe_relations TEXT NOT NULL, indexed_at TEXT NOT NULL, severity TEXT,
   PRIMARY KEY (run_id, finding_id));
 CREATE INDEX finding_by_fingerprint ON finding (application, fingerprint);
 CREATE TABLE mark (mark_id TEXT PRIMARY KEY, application TEXT NOT NULL, fingerprint TEXT NOT NULL,
@@ -109,9 +109,13 @@ def _current(con, db_path: Path, catalog: Catalog) -> bool:
 
 
 def _setup(con, catalog: Catalog) -> None:
-    if con.execute("PRAGMA user_version").fetchone()[0] == 0:
+    version = con.execute("PRAGMA user_version").fetchone()[0]
+    if version == 0:
         for stmt in filter(str.strip, SCHEMA.split(";\n")):   # not executescript: it commits implicitly
             con.execute(stmt)
+    elif version == 1:
+        con.execute("ALTER TABLE finding ADD COLUMN severity TEXT")
+    if version < SCHEMA_VERSION:
         con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     con.execute("DELETE FROM cwe")
     con.executemany(
@@ -181,11 +185,14 @@ def index_run(con: sqlite3.Connection, scan_base: Path, catalog: Catalog | None 
             raise TriageError(f"malformed finding {fid!r} in run {run_id} ({path})")
         try:
             rows.append((run_id, fid, app, fingerprint(f), f["finding_kind"], primary_cwe(f), f["title"],
-                         embedding_text(f, catalog), json.dumps(f.get("cwe_relations") or []), now))
+                         embedding_text(f, catalog), json.dumps(f.get("cwe_relations") or []), now,
+                         f.get("severity") if isinstance(f.get("severity"), str) else None))
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
             raise TriageError(f"run {run_id} finding {fid} cannot be indexed: {exc!r}") from exc
     with con:
-        con.executemany("INSERT OR REPLACE INTO finding VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
+        con.executemany(
+            "INSERT OR REPLACE INTO finding (run_id, finding_id, application, fingerprint, finding_kind, primary_cwe,"
+            " title, embedding_text, cwe_relations, indexed_at, severity) VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
     return {"run_id": run_id, "application": app, "indexed": len(rows)}
 
 
@@ -197,6 +204,41 @@ def _mark(row) -> dict:
     m = dict(zip(_MARK_COLS, row))
     m["imported_from_export"] = bool(m["imported_from_export"])
     return m
+
+
+def snapshot(con, application: str) -> dict:
+    rows = con.execute(
+        "SELECT m.mark_id, m.fingerprint, m.reason, m.marked_at, m.imported_from_export, m.origin_run_id,"
+        " m.origin_finding_id, f.title, f.severity, f.primary_cwe, f.cwe_relations FROM mark m"
+        " LEFT JOIN finding f ON f.run_id = m.origin_run_id AND f.finding_id = m.origin_finding_id"
+        " WHERE m.application = ? AND m.withdrawn_at IS NULL ORDER BY m.marked_at, m.mark_id", (application,)).fetchall()
+    marks = [{"mark_id": r[0], "fingerprint": r[1], "reason": r[2], "marked_at": r[3],
+              "imported_from_export": bool(r[4]), "origin_run_id": r[5], "origin_finding_id": r[6],
+              "origin_title": r[7], "origin_severity": r[8], "origin_primary_cwe": r[9],
+              "origin_cwe_relations": json.loads(r[10]) if r[10] else []} for r in rows]
+    return {"schema_version": "2.0", "application": application, "generated_at": _now(),
+            "limitation": None, "marks": marks}
+
+
+def write_snapshot(root: Path, application: str, out: Path, db: str | None = None) -> dict:
+    doc = {"schema_version": "2.0", "application": application, "generated_at": _now(),
+           "limitation": None, "marks": []}
+    try:
+        path = resolve_db_path(root, db)
+        if path.exists():   # never create the db just to snapshot it
+            con = connect(path)
+            try:
+                doc = snapshot(con, application)
+            finally:
+                con.close()
+    except (TriageError, sqlite3.Error) as exc:
+        doc["limitation"] = f"triage.db unreadable: {exc}"[:1000]
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(f".{out.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, out)
+    return doc
 
 
 def _add_mark(con, run_id: str, finding_id: str, reason: str, marked_at: str | None, imported: bool) -> dict:

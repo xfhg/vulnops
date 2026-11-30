@@ -131,6 +131,7 @@ def cwe_line(finding:dict,catalog)->str|None:
             if r["review"]=="corrected" and r.get("corrected_from") is not None:text+=f" (corrected from {cwe_link(r['corrected_from'])})"
             else:text+=f" ({r['review']})"
         if r["source"]=="advisory":text+=" (per advisory)"
+        if r.get("frozen"):text+=" · risk accepted"
         parts.append((f"{markdown(r['primitive_id'])}: " if r["role"]=="step" and r.get("primitive_id") else "")+text)
     return "**CWE:** "+"; ".join(parts) if parts else None
 

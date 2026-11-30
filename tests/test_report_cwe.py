@@ -4,8 +4,8 @@ import test_report_dossiers as base
 renderer = base.renderer
 
 
-def rel(cwe_id, review="confirmed", role="primary", pid=None, source="model", frm=None):
-    return {"cwe_id": cwe_id, "role": role, "primitive_id": pid, "source": source, "review": review, "corrected_from": frm}
+def rel(cwe_id, review="confirmed", role="primary", pid=None, source="model", frm=None, frozen=None):
+    return {"cwe_id": cwe_id, "role": role, "primitive_id": pid, "source": source, "review": review, "corrected_from": frm, **({"frozen": frozen} if frozen else {})}
 
 
 class ReportCwe(base.ReportDossiers):
@@ -27,6 +27,11 @@ class ReportCwe(base.ReportDossiers):
             + "; no precise CWE"
             + "; P-001: [CWE-639](https://cwe.mitre.org/data/definitions/639.html) Authorization Bypass Through User-Controlled Key (confirmed) (per advisory)"])
         self.assertEqual(lines[lines.index(cwe[0]) - 1], "")
+
+    def test_cwe_line_frozen_shows_risk_accepted(self):
+        f = {"baseline_finding_id": "F-1", "mark_id": "M-1"}
+        line = renderer.cwe_line({"cwe_relations": [rel(639, frozen=f)]}, renderer.load_catalog())
+        self.assertTrue(line.endswith("(confirmed) · risk accepted"))
 
     def test_render_without_cwe_relations(self):
         self.assertFalse([l for l in self.lines(None) if "**CWE:**" in l])

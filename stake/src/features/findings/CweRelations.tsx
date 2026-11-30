@@ -22,7 +22,7 @@ export function CweRelationsPanel({ relations, accepted }: { relations: CweRelat
       {isCweId(r.corrected_from) && <> · corrected from <CweLink id={r.corrected_from} /></>}
       {r.source === 'advisory' ? ' · per advisory' : ''}
       {typeof r.rationale === 'string' && r.rationale ? ` · ${r.rationale}` : ''}
-      {accepted && valid ? ' · risk accepted' : ''}
+      {(accepted || !!r.frozen) && valid ? ' · risk accepted' : ''}
     </li>;
   })}</ul>;
 }

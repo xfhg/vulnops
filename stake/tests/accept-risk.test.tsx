@@ -70,7 +70,8 @@ describe('helpers', () => {
     const a = (kind: string) => [{ id: 'r', kind }] as never;
     expect(canMark({ runId: 'r', origin: 'assessed' } as never, a('audit'))).toBe(true);
     expect(canMark({ runId: 'r', origin: 'historical' } as never, a('audit'))).toBe(false);
-    expect(canMark({ runId: 'r', origin: 'assessed' } as never, a('advantage'))).toBe(false);
+    expect(canMark({ runId: 'r', origin: 'assessed' } as never, a('advantage'))).toBe(true);
+    expect(canMark({ runId: 'r', origin: 'historical' } as never, a('advantage'))).toBe(false);
   });
 });
 

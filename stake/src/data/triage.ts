@@ -15,7 +15,7 @@ export interface TriageSource {
 
 export const entryKey = (runId: string, findingId: string) => `${runId}\u0000${findingId}`;
 export const canMark = (finding: FindingSummary, assessments: AssessmentSummary[]) =>
-  finding.origin === 'assessed' && assessments.find(a => a.id === finding.runId)?.kind === 'audit';
+  finding.origin === 'assessed' && ['audit', 'advantage'].includes(assessments.find(a => a.id === finding.runId)?.kind ?? '');
 
 export function httpTriage(generation: () => string): TriageSource {
   const call = async <T,>(url: string, body?: unknown, signal?: AbortSignal): Promise<T> => {

@@ -28,6 +28,10 @@ it('marks relations as risk accepted when the finding is accepted', () => {
   render(<CweRelationsPanel accepted relations={[{ cwe_id: 89, role: 'primary', review: 'confirmed' }]} />);
   expect(screen.getByText(/· risk accepted/)).toBeInTheDocument();
 });
+it('marks a frozen relation as risk accepted even when the finding is not', () => {
+  render(<CweRelationsPanel accepted={false} relations={[{ cwe_id: 89, role: 'primary', review: 'confirmed', frozen: { baseline_finding_id: 'F-1', mark_id: 'm' } }]} />);
+  expect(screen.getAllByText(/confirmed · risk accepted/)).toHaveLength(1);
+});
 it('renders no link for invalid ids', () => {
   render(<CweRelationsPanel accepted={false} relations={[{ cwe_id: 'CWE-89' as never, role: 'primary' }, { cwe_id: 0, role: 'primary' }]} />);
   expect(screen.queryAllByRole('link')).toHaveLength(0);

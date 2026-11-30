@@ -250,6 +250,7 @@ export interface CweRelation {
   review?: string;
   corrected_from?: number | null;
   rationale?: string;
+  frozen?: { baseline_finding_id?: string; mark_id?: string } | null;
 }
 export interface FindingFilters {
   query?: string;

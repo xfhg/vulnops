@@ -57,9 +57,17 @@ describe('triage routes', () => {
     expect((await call('/api/triage')).json.findings.every((f: any) => f.mark === null)).toBe(true);
   });
 
-  it('rejects marks for non-audit runs and bad mark ids', async () => {
+  it('accepts marks for Advantage findings and lists them in status', async () => {
     const { call } = await setup();
-    expect((await call('/api/triage/marks', mark('x', 'advantage-fixture'))).status).toBe(400);
+    const created = await call('/api/triage/marks', { method: 'POST', body: { runId: 'advantage-fixture', findingId: 'F-060', reason: 'Edge filter' } });
+    expect(created.status).toBe(200);
+    const list = await call('/api/triage');
+    expect(list.json.findings.find((f: any) => f.run_id === 'advantage-fixture' && f.finding_id === 'F-060').mark.reason).toBe('Edge filter');
+  });
+
+  it('rejects marks for unknown runs and bad mark ids', async () => {
+    const { call } = await setup();
+    expect((await call('/api/triage/marks', mark('x', 'no-such-run'))).status).toBe(400);
     expect((await call('/api/triage/marks/nothex/withdraw', { method: 'POST' })).status).toBe(404);
   });
 

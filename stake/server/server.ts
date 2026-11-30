@@ -130,7 +130,7 @@ export async function createStakeServer(options: ServerOptions): Promise<StakeSe
       if (request.headers.origin !== origin) { json(response, 403, { error: 'An explicit matching local Origin is required.' }); return; }
       const expected = request.headers['x-stake-workspace'];
       if (!expected || expected !== generation) { json(response, expected ? 409 : 428, { error: 'Reload the workspace before requesting report data.', code: expected ? 'workspace_changed' : 'reload_required', generation }); return; }
-      const audits = coordinator.sources.sources.filter((source) => source.kind === 'audit');
+      const audits = coordinator.sources.sources.filter((source) => source.kind === 'audit' || source.kind === 'advantage');
       try {
         const withdraw = /^\/api\/triage\/marks\/([^/]*)\/withdraw$/.exec(url.pathname);
         if (withdraw) {
@@ -139,7 +139,7 @@ export async function createStakeServer(options: ServerOptions): Promise<StakeSe
         } else if (url.pathname === '/api/triage/marks') {
           const { body } = await readJsonObject(request, MAX_TRIAGE_BYTES, 'Triage', '1 MiB');
           const source = audits.find((candidate) => candidate.runId === body.runId);
-          if (!source || typeof body.findingId !== 'string' || !body.findingId) throw new RequestError(400, 'Supply an audit runId and a findingId.');
+          if (!source || typeof body.findingId !== 'string' || !body.findingId) throw new RequestError(400, 'Supply an assessed runId and a findingId.');
           if (typeof body.reason !== 'string' || !body.reason.trim()) throw new RequestError(400, 'A non-empty reason is required.');
           json(response, 200, await triageCall(['mark', '--run', source.inputPath, `--finding=${body.findingId}`, `--reason=${body.reason}`]));
         } else if (url.pathname === '/api/triage/import') {
@@ -163,7 +163,7 @@ export async function createStakeServer(options: ServerOptions): Promise<StakeSe
       }
     }
     if (url.pathname === '/api/triage') {
-      const audits = coordinator.sources.sources.filter((source) => source.kind === 'audit');
+      const audits = coordinator.sources.sources.filter((source) => source.kind === 'audit' || source.kind === 'advantage');
       if (!audits.length) { json(response, 200, { findings: [] }, head); return; }
       try { json(response, 200, await triageCall(['status', ...audits.flatMap((source) => ['--run', source.inputPath])]), head); }
       catch (error) {

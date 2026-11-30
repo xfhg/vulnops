@@ -74,7 +74,9 @@ def _ref_closure(finding: dict) -> tuple[set, set]:
     except (KeyError, TypeError, AttributeError):
         refs = set()
     refs.update((finding.get("verification") or {}).get("source_validation_refs") or [])
-    refs.update(s.get("artifact_ref") for s in finding.get("source_refs") or [] if isinstance(s, dict))
+    # Advantage source_refs may bind another execution's artifact as an object; only string refs are citable here.
+    refs.update(s.get("artifact_ref") for s in finding.get("source_refs") or []
+                if isinstance(s, dict) and isinstance(s.get("artifact_ref"), str))
     files = {x.get("file") for x in [*(finding.get("root_causes") or []), *(finding.get("trace") or [])]
              if isinstance(x, dict)}
     return refs, files
@@ -89,8 +91,12 @@ def cwe_ref_allowed(ref: object, closure: tuple[set, set]) -> bool:
 
 
 def validate_cwe_relations(finding: dict, catalog: Catalog, *, stage: str,
-                           advisory_cwes: list[int] | None = None) -> list[str]:
-    """Return diagnostics (prefixed with the finding id) for a finding's cwe_relations."""
+                           advisory_cwes: list[int] | None = None, allow_frozen: bool = False) -> list[str]:
+    """Return diagnostics (prefixed with the finding id) for a finding's cwe_relations.
+
+    A `frozen` relation (Advantage only) is copied from an accepted-risk baseline finding: its shape and the
+    per-kind signature are checked here; its equality to the baseline is checked by accepted_risk.frozen_cwe_errors.
+    """
     fid = finding.get("id", "?")
     rels = finding.get("cwe_relations")
     errs: list[str] = []
@@ -110,6 +116,12 @@ def validate_cwe_relations(finding: dict, catalog: Catalog, *, stage: str,
             err(f"{tag} cwe_id null if and only if review is no_precise_cwe")
         if r.get("corrected_from") is not None and review != "corrected":
             err(f"{tag} corrected_from set only when review is corrected")
+        if "frozen" in r:
+            if not allow_frozen:
+                err(f"{tag} frozen relation allowed only in Advantage")
+            elif not isinstance(r["frozen"], dict):
+                err(f"{tag} frozen must name baseline_finding_id and mark_id")
+            continue
         for ref in r.get("evidence_refs") or []:
             if not cwe_ref_allowed(ref, closure):
                 err(f"{tag} evidence_ref {ref} is not root_causes/trace source or declared finding evidence")
@@ -159,7 +171,7 @@ def validate_cwe_relations(finding: dict, catalog: Catalog, *, stage: str,
     return errs
 
 
-def synthesis_cwe_errors(scan: Path, doc: dict, catalog: Catalog) -> list[str]:
+def synthesis_cwe_errors(scan: Path, doc: dict, catalog: Catalog, *, allow_frozen: bool = False) -> list[str]:
     """Validate every synthesis finding's cwe_relations; dependency findings use the advisory's CWEs."""
     advisories = None
     errs: list[str] = []
@@ -181,7 +193,8 @@ def synthesis_cwe_errors(scan: Path, doc: dict, catalog: Catalog) -> list[str]:
                 errs.append(f"{fid} advisory CWE data unavailable")
                 continue
             adv_cwes = a["cwe_ids"]
-        errs.extend(validate_cwe_relations(f, catalog, stage="synthesis", advisory_cwes=adv_cwes))
+        errs.extend(validate_cwe_relations(f, catalog, stage="synthesis", advisory_cwes=adv_cwes,
+                                           allow_frozen=allow_frozen))
     return errs
 
 
@@ -201,7 +214,10 @@ def apply_cwe_reviews(finding: dict, reviews: list[dict] | None, catalog: Catalo
     out = []
     for r in finding["cwe_relations"]:
         r = dict(r)
-        if r.get("source") in ("advisory", "secret_table"):
+        if "frozen" in r:
+            if (r.get("role"), r.get("primitive_id")) in pending:
+                raise ValueError(f"{fid} frozen CWE accepts no review")
+        elif r.get("source") in ("advisory", "secret_table"):
             rv = pending.pop((r.get("role"), r.get("primitive_id")), None)
             if rv is not None and (rv.get("outcome") != "confirmed" or rv.get("cwe_id") != r.get("cwe_id")):
                 raise ValueError(f"{fid} {r.get('source')} CWE-{r.get('cwe_id')} accepts only a confirmed no-op review")
@@ -231,25 +247,29 @@ def apply_cwe_reviews(finding: dict, reviews: list[dict] | None, catalog: Catalo
     if pending:
         raise ValueError(f"{fid} orphan cwe reviews {sorted(pending, key=str)}")
     result = {**finding, "cwe_relations": out}
-    errs = validate_cwe_relations(result, catalog, stage="final")
+    # ponytail: frozen relations only reach here through Advantage synthesis, which already admitted them
+    errs = validate_cwe_relations(result, catalog, stage="final", allow_frozen=True)
     if errs:
         raise ValueError("; ".join(errs))
     return result
 
 
-def corrected_cwe_errors(scan: Path, candidate: dict, corrected: dict, catalog: Catalog) -> list[str]:
+def corrected_cwe_errors(scan: Path, candidate: dict, corrected: dict, catalog: Catalog, *,
+                         allow_frozen: bool = False) -> list[str]:
     """A verifier-corrected finding must keep synthesis-stage cwe_relations, checked like synthesis output."""
     if "cwe_relations" not in candidate:
         return []
     if "cwe_relations" not in corrected:
         return [f"{corrected.get('id', '?')} corrected finding must keep cwe_relations"]
-    return synthesis_cwe_errors(scan, {"findings": [corrected]}, catalog)
+    return synthesis_cwe_errors(scan, {"findings": [corrected]}, catalog, allow_frozen=allow_frozen)
 
 
-def finalize_cwe(scan: Path, candidate: dict, result: dict, finding: dict, catalog: Catalog) -> dict:
+def finalize_cwe(scan: Path, candidate: dict, result: dict, finding: dict, catalog: Catalog, *,
+                 allow_frozen: bool = False) -> dict:
     """Final-stage CWE closure shared by finalize-verification and the phase gate; ValueError on problems."""
     if result.get("status") == "corrected":
-        errs = corrected_cwe_errors(scan, candidate, result.get("corrected_finding") or {}, catalog)
+        errs = corrected_cwe_errors(scan, candidate, result.get("corrected_finding") or {}, catalog,
+                                    allow_frozen=allow_frozen)
         if errs:
             raise ValueError("; ".join(errs))
     return apply_cwe_reviews(finding, result.get("cwe_reviews"), catalog)

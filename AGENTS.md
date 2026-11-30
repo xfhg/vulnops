@@ -1580,6 +1580,7 @@ No historical assertion grants a current attacker capability without new proof.
 Read complete canonical unreviewed cohorts into baseline intelligence, preserving
 their IDs, reasons and next actions beyond report display caps; never grant them
 accepted capability status.
+Every Advantage dossier carries `cwe_relations`; one relying on a baseline finding matched by `baseline/accepted-risk-snapshot.json` copies that finding's relations unchanged with `frozen`, and `validate_synthesis` rejects missing relations and re-mapped or unlinked frozen CWEs.
 New investigator and independent verifier results carry
 `assessment_context` with the active `attempt_id` and `assessment_id` after actual
 source review. Retained own accepted outcomes keep their assessed scope and

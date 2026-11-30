@@ -9,8 +9,8 @@ SNAPSHOT = "triage/accepted-risk-snapshot.json"
 ADVANTAGE_SNAPSHOT = "baseline/accepted-risk-snapshot.json"
 
 
-def load_snapshot(scan: Path) -> dict:
-    p = Path(scan) / SNAPSHOT
+def load_snapshot(scan: Path, relative: str = SNAPSHOT) -> dict:
+    p = Path(scan) / relative
     if not p.exists():
         return {"marks": [], "limitation": None}
     try:
@@ -60,6 +60,34 @@ def accepted_baseline_ids(snapshot: dict, baseline: dict[str, dict]) -> dict[str
         if fp in by_fp:
             out[fid] = by_fp[fp]
     return out
+
+
+def frozen_relations(finding: dict) -> list[dict]:
+    return [r for r in finding.get("cwe_relations") or [] if "frozen" in r]
+
+
+def frozen_cwe_errors(finding: dict, link: dict, baseline: dict[str, dict], accepted: dict[str, str]) -> list[str]:
+    """Advantage: CWEs of accepted-risk baseline findings are carried forward frozen, never re-mapped."""
+    fid = finding.get("id", "?")
+    strip = lambda r, keys: {k: v for k, v in r.items() if k not in keys}
+    errors = []
+    for r in frozen_relations(finding):
+        fz = r["frozen"] if isinstance(r["frozen"], dict) else {}
+        bid = fz.get("baseline_finding_id")
+        if bid not in link["baseline_ids"] or accepted.get(bid) is None or accepted[bid] != fz.get("mark_id"):
+            errors.append(f"{fid} frozen CWE-{r.get('cwe_id')} names no linked accepted-risk baseline finding and mark")
+        elif strip(r, {"frozen", "role", "primitive_id"}) not in [
+                strip(b, {"role", "primitive_id"}) for b in (baseline.get(bid) or {}).get("cwe_relations") or []]:
+            errors.append(f"{fid} frozen CWE-{r.get('cwe_id')} differs from baseline {bid} relations")
+    if link["classification"] == "baseline_revalidation":
+        for bid in link["baseline_ids"]:
+            prior = (baseline.get(bid) or {}).get("cwe_relations")
+            if bid in accepted and prior:
+                rels = finding.get("cwe_relations") or []
+                if ([strip(r, {"frozen"}) for r in rels] != prior or
+                        any(r.get("frozen") != {"baseline_finding_id": bid, "mark_id": accepted[bid]} for r in rels)):
+                    errors.append(f"{fid} revalidates accepted-risk baseline {bid}: copy its cwe_relations unchanged, frozen")
+    return errors
 
 
 def synthesis_accepted_risk_errors(scan: Path, doc: dict) -> list[str]:

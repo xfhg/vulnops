@@ -26,7 +26,7 @@ from gap_fixture import GapFixture, SOURCE, save
 from model_identity import finding_diversity
 from test_advantage_integration import file_snapshot
 from test_advantage_pipeline import author, authored_plan, authored_result, authored_chain, authored_review, candidate, inherited_accounting
-from test_dossiers import sample_finding, add_dossier, review_dossier
+from test_dossiers import sample_finding, add_dossier, review_dossier, with_cwe
 from test_redteam_workflow import exercise_pipeline
 from advantage_native_fixture import NativeFixture, native_call, native_controller
 
@@ -310,7 +310,7 @@ class GapScenario:
         finding["technical_examples"] = [{"id": "alternate-source", "kind": "source", "content": SOURCE.split("\n\n")[0],
             "evidence_refs": ["routes.py:1-6"], "substitutions": [], "execution_status": "not_executed", "observation_refs": []}]
         finding["exploitation"]["steps"][0]["example_ids"] = ["alternate-source"]
-        return finding
+        return with_cwe(finding)
 
     def synthesize_ordinary(self, context_path, script):
         context = load(context_path); base = Path(context["scan_base"])
@@ -372,7 +372,9 @@ class GapScenario:
             "joint_conditions": {"outcome": "established", "reason": "The same authenticated account and supplied key reach the unguarded read.",
                 "evidence_refs": [finding["source_refs"][0]["artifact_ref"]], "missing_fact": "", "next_action": ""},
             "corrections": [], "corrected_finding": None, "actor": actor, "model": selector,
-            "model_diversity": finding_diversity(finding["contributors"], selector)}
+            "model_diversity": finding_diversity(finding["contributors"], selector),
+            "cwe_reviews": [{"role": r["role"], "primitive_id": r["primitive_id"], "outcome": "confirmed", "cwe_id": r["cwe_id"],
+                             "reason": "Reviewed root cause.", "evidence_refs": r["evidence_refs"]} for r in finding["cwe_relations"]]}
         review["assessment_context"] = assessment_ref(context)
         review_dossier(finding, review, success_condition=self.objective["success_condition"])
         save(base / "final-verification/results/F-002.json", review)

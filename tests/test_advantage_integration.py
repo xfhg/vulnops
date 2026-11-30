@@ -35,7 +35,7 @@ def exercise_continuity_cli(context_path, *, negative_control=False, repeat_vali
     from objective_contract import stable_id
     from test_advantage_pipeline import (author, authored_plan, authored_result, candidate,
                                         authored_chain, authored_review, put)
-    from test_dossiers import sample_finding, add_dossier, review_dossier
+    from test_dossiers import sample_finding, add_dossier, review_dossier, with_cwe
     from advantage_native_fixture import native_call, native_worker, NativeFixture
 
     context_path = Path(context_path)
@@ -164,6 +164,7 @@ def exercise_continuity_cli(context_path, *, negative_control=False, repeat_vali
                                     model=context["model_routing"]["agents"]["vulnops-advantage-synthesis"],
                                     source_validation_refs=["secondary.py:1-2"])
         add_dossier(root, objective_id=objective["id"], source="secondary.py:1-2")
+        with_cwe(root)
         root_link = {"finding_id": root["id"], "classification": "new_root", "baseline_ids": [],
                      "result_refs": [active_ref], "source_view": "base"}
         root["contributors"] = pipeline.contributor_union(context, root, root_link)

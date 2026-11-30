@@ -22,7 +22,7 @@ import advantage_contract as core
 import advantage_pipeline as pipeline
 from dossier_contract import dossier_hash
 from objective_contract import stable_id
-from test_dossiers import sample_finding, add_dossier, review_dossier
+from test_dossiers import sample_finding, add_dossier, review_dossier, with_cwe
 
 
 def put(path, value):
@@ -202,7 +202,7 @@ def authored_chain(context, objective, result_ref, identity="F-001", rejected=Fa
         "evidence_refs": ["app.py:11-12"], "substitutions": [], "execution_status": "not_executed", "observation_refs": []}]
     link = {"finding_id": identity, "classification": "new_chain", "baseline_ids": [], "result_refs": [result_ref], "source_view": "base"}
     finding["contributors"] = pipeline.contributor_union(context, finding, link)
-    return finding, link
+    return with_cwe(finding), link
 
 
 def authored_review(context, finding, assignment, rejected=False):
@@ -617,6 +617,7 @@ class AdvantagePipelineTests(unittest.TestCase):
         draft = self.synthesis_fixture()
         first = draft["findings"][0]
         first.update(finding_kind="code", primitive_steps=[], transitions=[])
+        with_cwe(first)
         for step in first["exploitation"]["steps"]:
             step["primitive_ids"] = []
         draft["links"][0]["classification"] = "new_root"

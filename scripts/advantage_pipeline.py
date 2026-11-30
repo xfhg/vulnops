@@ -296,6 +296,20 @@ def baseline_findings(context):
 
 
 
+def advantage_accepted(context):
+    """Baseline finding id -> mark_id of accepted-risk marks frozen at Advantage init."""
+    from accepted_risk import ADVANTAGE_SNAPSHOT, accepted_baseline_ids, load_snapshot
+    return accepted_baseline_ids(load_snapshot(base_of(context), ADVANTAGE_SNAPSHOT), baseline_findings(context))
+
+
+def finding_cwe_errors(context, finding, link, baseline, accepted):
+    from accepted_risk import frozen_cwe_errors
+    from cwe_catalog import load_catalog, synthesis_cwe_errors
+    # The completed audit root holds the advisories that dependency findings' CWEs must match.
+    return (synthesis_cwe_errors(Path(context["baseline"]["root"]), {"findings": [finding]}, load_catalog(),
+                                 allow_frozen=True) + frozen_cwe_errors(finding, link, baseline, accepted))
+
+
 def record_source_receipts(context, phase, *, filename="source-receipts.json"):
     value = core.envelope(context,
         sources=sorted(context.get("_source_receipts", {}).values(), key=lambda r: (r["source_view"], r["reference"])),
@@ -1210,8 +1224,11 @@ def validate_synthesis(context, value):
     if promoted != set(findings):
         raise ValueError("synthesis cannot invent a finding without an owned investigation candidate")
     keys = set()
+    accepted = advantage_accepted(context) if findings else {}
     for fid, finding in findings.items():
         link = links[fid]
+        if errors := finding_cwe_errors(context, finding, link, baseline, accepted):
+            raise ValueError("; ".join(errors))
         if not set(link["baseline_ids"]) <= set(baseline) or not set(link["result_refs"]) <= known_results:
             raise ValueError("finding relies on unknown baseline or unvalidated result")
         if any(result_views[relative] != link["source_view"] for relative in link["result_refs"]):
@@ -1288,6 +1305,7 @@ def admitted_synthesis(context, draft, *, original=None):
     results, result_views = synthesis_inputs(context)
     known_results = set(results)
     baseline = baseline_findings(context)
+    accepted = advantage_accepted(context) if value["findings"] else {}
     kept, excluded, issues = [], [], []
     for index, finding in enumerate(value["findings"]):
         field = f"findings[{index}]"
@@ -1321,6 +1339,8 @@ def admitted_synthesis(context, draft, *, original=None):
             if not set(links[finding["id"]]["baseline_ids"]) <= baseline.keys():
                 raise EvidenceIssue("missing_record", "inherited primitive is unavailable as a usable accepted record")
             validate_finding(quality_context, finding, links[finding["id"]])
+            if finding_cwe_errors(context, finding, link, baseline, accepted):
+                raise ValueError("dossier lacks valid cwe_relations")
         except EvidenceIssue as exc:
             affected = field + "." + getattr(exc, "field", "links")
             found = [diagnostic(exc.code, owner, affected, [finding["id"]])]

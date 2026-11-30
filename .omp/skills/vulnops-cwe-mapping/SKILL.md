@@ -49,7 +49,9 @@ Each command prints `catalog_version`; copy it into every relation's `catalog_ve
 ## Advantage: frozen relations
 
 Advantage does not re-investigate the CWEs of an accepted-risk baseline finding (one
-whose fingerprint matches a mark in `baseline/accepted-risk-snapshot.json`).
+whose fingerprint matches a mark in `baseline/accepted-risk-snapshot.json`). List them,
+with the `mark_id` and `cwe_relations` to copy, using
+`python3 scripts/accepted_risk.py advantage-accepted --context <context>`.
 
 - A frozen relation is the baseline finding's relation copied unchanged (CWE, review,
   rationale, evidence refs, catalog version) plus `frozen: {baseline_finding_id, mark_id}`.
@@ -57,7 +59,9 @@ whose fingerprint matches a mark in `baseline/accepted-risk-snapshot.json`).
 - The baseline finding must be in the dossier's link `baseline_ids` and `mark_id` must be
   its accepted-risk mark.
 - Revalidating such a finding: its whole `cwe_relations` list, unchanged, each frozen.
-- A chain step it supplies: its matching relation, frozen, as that step's relation.
+- A chain step it supplies: its matching relation, frozen, as that step's relation. It
+  keeps its original `source` (e.g. `secret_table`, `advisory`); other chain steps stay
+  `model`.
 - A pre-CWE baseline finding without `cwe_relations` is mapped normally.
 - Frozen relations skip stage, catalog-version and evidence checks and take no
   `cwe_reviews`; a review of one fails the finding. Outside Advantage they are invalid.

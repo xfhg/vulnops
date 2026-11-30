@@ -137,3 +137,78 @@ def test_cross_execution_source_ref_object_is_not_citable_but_does_not_crash():
     f = code_finding(rel(639))
     f["source_refs"].append({"kind": "sast", "source_id": "B-1", "artifact_ref": {"execution_id": "audit", "artifact_ref": "x.json#B-1"}})
     assert validate_cwe_relations(f, cat, stage="synthesis") == []
+
+
+def test_chain_step_may_be_frozen_from_an_accepted_secret_finding():
+    secret = sample_finding()
+    secret.update(finding_kind="secret", cwe_relations=[{**rel(798, review="confirmed"), "source": "secret_table"}])
+    accepted_base = {"B-1": secret}
+    link = {"classification": "new_chain", "baseline_ids": ["B-1"]}
+    step = {**secret["cwe_relations"][0], "role": "step", "primitive_id": "P-1", "frozen": dict(F)}
+    f = chain_finding([step, step_rel("P-2", 862)])
+    assert validate_cwe_relations(f, cat, stage="synthesis", allow_frozen=True) == []
+    assert frozen_cwe_errors(f, link, accepted_base, {"B-1": MARK}) == []
+    del f["cwe_relations"][0]["frozen"]
+    assert validate_cwe_relations(f, cat, stage="synthesis", allow_frozen=True)
+
+
+class AcceptedRevalidationTests(unittest.TestCase):
+    """End to end: a real Advantage snapshot whose mark matches a baseline finding."""
+    locals().update({k: v for k, v in vars(fixture.AdvantagePipelineTests).items()
+                     if callable(v) and not k.startswith("test_")})
+
+    def accepted_fixture(self):
+        import json
+        from accepted_risk import ADVANTAGE_SNAPSHOT
+        from triage_store import fingerprint
+        result = copy.deepcopy(self.result)
+        result["candidates"] = [fixture.candidate("C-CHAIN", "baseline_revalidation", baseline_ids=["F-003"])]
+        relative = pipeline.result_path(self.packet)
+        fixture.put(self.base / relative, result)
+        finding, link = fixture.authored_chain(self.context, self.plan["objectives"][0], relative)
+        prior = copy.deepcopy(finding)
+        prior.update(id="F-003", verdict="confirmed", contributors=[{"actor": "vulnops-synthesis",
+            "selector": "fixture/old:high", "artifact_ref": "synthesis/findings.json"}])
+        for r in prior["cwe_relations"]:
+            r.update(review="confirmed", catalog_version="4.18")
+        fixture.put(Path(self.context["baseline"]["root"]) / "final-verification/findings.json", {"findings": [prior]})
+        fixture.put(self.base / ADVANTAGE_SNAPSHOT, {"marks": [
+            {"mark_id": MARK, "fingerprint": fingerprint(prior), "reason": "Accepted by the owner."}], "limitation": None})
+        self.admit_fixture_result(result)
+        link.update(classification="baseline_revalidation", baseline_ids=["F-003"])
+        finding["contributors"] = pipeline.contributor_union(self.context, finding, link)
+        fixture.put(self.base / "investigation/results.json", pipeline.investigation_projection(self.context))
+        synthesis = fixture.core.envelope(self.context, status="completed", reason="Revalidate the accepted root.",
+            provenance=fixture.author(self.context, "vulnops-advantage-synthesis", "synthesis/findings.json"),
+            findings=[finding], links=[link],
+            candidate_dispositions=[{"result_ref": relative, "candidate_id": "C-CHAIN", "disposition": "promoted",
+                "finding_ids": [finding["id"]], "reason": "Independent review required."}],
+            baseline_reconciliation=[{"baseline_id": "F-003", "status": "revalidated", "finding_ids": [finding["id"]],
+                "result_refs": [relative], "reason": "Fresh source investigation."}])
+        return synthesis, prior
+
+    def test_frozen_revalidation_passes_and_remapped_is_excluded_with_reason(self):
+        synthesis, prior = self.accepted_fixture()
+        with self.assertRaisesRegex(ValueError, "revalidates accepted-risk baseline F-003"):
+            pipeline.validate_synthesis(self.context, synthesis)
+        dropped = pipeline.admitted_synthesis(self.context, copy.deepcopy(synthesis))
+        self.assertEqual(dropped["findings"], [])
+        self.assertTrue(any("Invalid cwe_relations" in d["explanation"] and "F-003" in d["explanation"]
+                            for d in dropped["evidence_quality"]["diagnostics"]))
+        synthesis["findings"][0]["cwe_relations"] = [
+            {**r, "frozen": {"baseline_finding_id": "F-003", "mark_id": MARK}} for r in prior["cwe_relations"]]
+        pipeline.validate_synthesis(self.context, synthesis)
+        kept = pipeline.admitted_synthesis(self.context, copy.deepcopy(synthesis))
+        self.assertEqual([f["id"] for f in kept["findings"]], ["F-001"])
+
+    def test_advantage_accepted_cli_lists_relations_to_copy(self):
+        import contextlib, io, json
+        from accepted_risk import main
+        _, prior = self.accepted_fixture()
+        path = self.base / "input.json"
+        path.write_text(json.dumps({k: v for k, v in self.context.items() if not k.startswith("_")}))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(main(["advantage-accepted", "--context", str(path)]), 0)
+        self.assertEqual(json.loads(out.getvalue()), {"F-003": {
+            "mark_id": MARK, "mark_reason": "Accepted by the owner.", "cwe_relations": prior["cwe_relations"]}})

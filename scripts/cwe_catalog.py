@@ -152,8 +152,9 @@ def validate_cwe_relations(finding: dict, catalog: Catalog, *, stage: str,
     elif kind == "chain":
         want = [s.get("primitive_id") for s in finding.get("primitive_steps", [])]
         got = [r.get("primitive_id") for r in rels]
-        if any(x != ("step", "model") for x in sig):
-            err("chain finding allows only step model relations")
+        # A frozen step keeps its accepted baseline finding's source (e.g. secret_table or advisory).
+        if any(r.get("role") != "step" or ("frozen" not in r and r.get("source") != "model") for r in rels):
+            err("chain finding allows only step model relations (or frozen step relations)")
         if got != want:
             err(f"chain relations must follow primitive order {want}, got {got}")
     elif kind == "dependency":

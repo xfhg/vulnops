@@ -296,6 +296,10 @@ def baseline_findings(context):
 
 
 
+class CweRelationError(ValueError):
+    """Controlled CWE diagnostics (ids, CWE numbers, refs), shown to the author when a dossier is excluded."""
+
+
 def advantage_accepted(context):
     """Baseline finding id -> mark_id of accepted-risk marks frozen at Advantage init."""
     from accepted_risk import ADVANTAGE_SNAPSHOT, accepted_baseline_ids, load_snapshot
@@ -1339,8 +1343,8 @@ def admitted_synthesis(context, draft, *, original=None):
             if not set(links[finding["id"]]["baseline_ids"]) <= baseline.keys():
                 raise EvidenceIssue("missing_record", "inherited primitive is unavailable as a usable accepted record")
             validate_finding(quality_context, finding, links[finding["id"]])
-            if finding_cwe_errors(context, finding, link, baseline, accepted):
-                raise ValueError("dossier lacks valid cwe_relations")
+            if cwe_errors := finding_cwe_errors(context, finding, link, baseline, accepted):
+                raise CweRelationError("; ".join(cwe_errors)[:500])
         except EvidenceIssue as exc:
             affected = field + "." + getattr(exc, "field", "links")
             found = [diagnostic(exc.code, owner, affected, [finding["id"]])]
@@ -1349,9 +1353,11 @@ def admitted_synthesis(context, draft, *, original=None):
             if publication_content_error(str(exc)):
                 raise ValueError("unsafe evidence diagnostic") from None
             found[0]["explanation"] = str(exc)
-        except (ValueError, OSError, KeyError, TypeError):
+        except (ValueError, OSError, KeyError, TypeError) as exc:
             found = [diagnostic("unreadable_content", owner, field, [finding["id"]])]
             found[0]["explanation"] = "The dossier does not establish valid source-backed proof and was excluded."
+            if isinstance(exc, CweRelationError) and not publication_content_error(str(exc)):
+                found[0]["explanation"] = "Invalid cwe_relations: " + str(exc)
         issues.extend(quality_context["_quality_issues"])
         if found:
             issues.extend(found)

@@ -90,6 +90,16 @@ def frozen_cwe_errors(finding: dict, link: dict, baseline: dict[str, dict], acce
     return errors
 
 
+def advantage_accepted_view(context: dict) -> dict:
+    """Read-only: accepted-risk baseline findings with the cwe_relations Advantage must copy frozen."""
+    from advantage_pipeline import base_of, baseline_findings
+    snap = load_snapshot(base_of(context), ADVANTAGE_SNAPSHOT)
+    baseline = baseline_findings(context)
+    reasons = {m["mark_id"]: m.get("reason") for m in snap["marks"]}
+    return {fid: {"mark_id": mid, "mark_reason": reasons.get(mid), "cwe_relations": baseline[fid].get("cwe_relations")}
+            for fid, mid in accepted_baseline_ids(snap, baseline).items()}
+
+
 def synthesis_accepted_risk_errors(scan: Path, doc: dict) -> list[str]:
     try:
         snap = load_snapshot(scan)
@@ -137,7 +147,14 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("candidates"); c.add_argument("scan_base", type=Path); c.add_argument("--findings", type=Path)
+    sub.add_parser("advantage-accepted", help="accepted-risk baseline findings of an Advantage execution").add_argument(
+        "--context", type=Path, required=True)
     a = ap.parse_args(argv)
+    if a.cmd == "advantage-accepted":
+        try:
+            print(json.dumps(advantage_accepted_view(json.loads(a.context.read_text())), indent=2)); return 0
+        except (OSError, ValueError, KeyError) as exc:
+            print(json.dumps({"error": str(exc)})); return 1
     try:
         doc = json.loads((a.findings or a.scan_base / "synthesis/findings.json").read_text())
         out = candidates(load_snapshot(a.scan_base), [f for f in doc.get("findings", []) if isinstance(f, dict)])

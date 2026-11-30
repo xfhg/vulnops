@@ -30,7 +30,8 @@ describe('AcceptRisk', () => {
   it('shows the accepted label and withdraws', async () => {
     const user = userEvent.setup(), onWithdraw = vi.fn().mockResolvedValue(undefined);
     render(<AcceptRisk finding={finding} mark={mark} canMark onAccept={vi.fn()} onWithdraw={onWithdraw} />);
-    expect(screen.getByText('Accepted risk: WAF rule')).toBeInTheDocument();
+    expect(screen.getByText('Accepted risk')).toBeInTheDocument();
+    expect(screen.getByText('WAF rule')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Withdraw' }));
     expect(onWithdraw).toHaveBeenCalledWith(mark.mark_id);
   });
@@ -39,8 +40,19 @@ describe('AcceptRisk', () => {
     expect(screen.queryByRole('button')).toBeNull();
     unmount();
     render(<AcceptRisk finding={finding} mark={mark} canMark={false} onAccept={vi.fn()} onWithdraw={vi.fn()} />);
-    expect(screen.getByText('Accepted risk: WAF rule')).toBeInTheDocument();
+    expect(screen.getByText('Accepted risk')).toBeInTheDocument();
+    expect(screen.getByText('WAF rule')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Withdraw' })).toBeNull();
+  });
+  it('cancel closes the form and clears the reason', async () => {
+    const user = userEvent.setup();
+    render(<AcceptRisk finding={finding} mark={null} canMark onAccept={vi.fn()} onWithdraw={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Accept risk' }));
+    await user.type(screen.getByLabelText('Reason'), 'draft');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Reason')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Accept risk' }));
+    expect(screen.getByLabelText('Reason')).toHaveValue('');
   });
   it('shows the server error inline', async () => {
     const user = userEvent.setup();

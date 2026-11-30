@@ -421,3 +421,10 @@ def test_write_snapshot_invalid_cwe_relations_json_records_limitation(tmp_path):
     write_snapshot(tmp_path, "shop", out, str(db))
     written = json.loads(out.read_text())
     assert written["marks"] == [] and written["limitation"].startswith("triage.db unreadable: ")
+
+
+def test_index_run_reads_advantage_publication_repository(tmp_path):
+    base = tmp_path / "adv"; (base / "report").mkdir(parents=True)
+    (base / "report/security-report.json").write_text(json.dumps(
+        {"run_id": "adv-1", "publication": {"repository": "Synthetic shop"}, "findings": [finding()]}))
+    assert index_run(connect(tmp_path / "t.db"), base)["application"] == "Synthetic shop"

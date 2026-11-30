@@ -6,6 +6,7 @@ from pathlib import Path
 from triage_store import fingerprint, primary_cwe
 
 SNAPSHOT = "triage/accepted-risk-snapshot.json"
+ADVANTAGE_SNAPSHOT = "baseline/accepted-risk-snapshot.json"
 
 
 def load_snapshot(scan: Path) -> dict:
@@ -42,6 +43,22 @@ def candidates(snapshot: dict, findings: list[dict]) -> list[dict]:
         for m in by_fp.get(fp, []):
             out.append({"finding_id": f.get("id"), "mark_id": m["mark_id"], "fingerprint": fp,
                         "cwe_match": cwe is not None and cwe == m.get("origin_primary_cwe"), "mark": m})
+    return out
+
+
+def accepted_baseline_ids(snapshot: dict, baseline: dict[str, dict]) -> dict[str, str]:
+    """Baseline finding id -> mark_id (first mark per finding)."""
+    by_fp = {}
+    for m in snapshot["marks"]:
+        by_fp.setdefault(m["fingerprint"], m["mark_id"])
+    out = {}
+    for fid, f in baseline.items():
+        try:
+            fp = fingerprint(f)
+        except (KeyError, IndexError, TypeError, AttributeError):
+            continue
+        if fp in by_fp:
+            out[fid] = by_fp[fp]
     return out
 
 

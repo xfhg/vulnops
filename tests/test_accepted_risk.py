@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from accepted_risk import candidates, finalize_accepted_risk, load_snapshot, synthesis_accepted_risk_errors  # noqa: E402
+from accepted_risk import accepted_baseline_ids, candidates, finalize_accepted_risk, load_snapshot, synthesis_accepted_risk_errors  # noqa: E402
 from test_triage_store import finding  # noqa: E402
 from triage_store import fingerprint  # noqa: E402
 
@@ -158,3 +158,9 @@ def test_unknown_mark_raises(tmp_path):
     c = fin()
     with pytest.raises(ValueError, match="mark"):
         finalize_accepted_risk(tmp_path, c, {"accepted_risk_review": REV}, dict(c))
+
+
+def test_accepted_baseline_ids_by_fingerprint():
+    f, g = finding(), finding(id="F-2", root_causes=[{"file": "other.py", "line": 1, "scope": "h", "mechanism": "m"}])
+    assert accepted_baseline_ids({"marks": [{"mark_id": "a" * 32, "fingerprint": fingerprint(f)}]},
+                                 {"F-1": f, "F-2": g}) == {"F-1": "a" * 32}

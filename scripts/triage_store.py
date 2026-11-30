@@ -6,9 +6,11 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import time
+import tempfile
 import tomllib
 import uuid
 from datetime import datetime, timezone
@@ -100,6 +102,27 @@ def connect(db_path: Path, catalog: Catalog | None = None) -> sqlite3.Connection
     return con
 
 
+def connect_readonly(db_path: Path) -> sqlite3.Connection:
+    """In-memory copy of the db: never writes beside it (even WAL -shm), migrates or refreshes the CWE table."""
+    db_path = Path(db_path)
+
+    def check(con):
+        if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+            raise TriageError(f"{db_path} has schema older than supported {SCHEMA_VERSION}; run triage_store once to migrate")
+        return con
+    with tempfile.TemporaryDirectory() as tmp:
+        for suffix in ("", "-wal"):
+            if Path(f"{db_path}{suffix}").exists():
+                shutil.copy2(f"{db_path}{suffix}", Path(tmp) / f"c.db{suffix}")
+        src = sqlite3.connect(Path(tmp) / "c.db")
+        mem = sqlite3.connect(":memory:")
+        try:
+            src.backup(mem)
+        finally:
+            src.close()
+        return check(mem)
+
+
 def _current(con, db_path: Path, catalog: Catalog) -> bool:
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version > SCHEMA_VERSION:
@@ -176,9 +199,11 @@ def index_run(con: sqlite3.Connection, scan_base: Path, catalog: Catalog | None 
     except (OSError, ValueError) as exc:
         raise TriageError(f"cannot read report {path}: {exc}") from exc
     if not (isinstance(report, dict) and isinstance(report.get("run_id"), str)
-            and isinstance(report.get("repository"), str) and isinstance(report.get("findings"), list)):
+            and isinstance(report.get("repository") or (report.get("publication") or {}).get("repository"), str)
+            and isinstance(report.get("findings"), list)):
         raise TriageError(f"malformed report {path}: need string run_id, string repository and findings list")
-    run_id, app, now, rows = report["run_id"], report["repository"], _now(), []
+    run_id, now, rows = report["run_id"], _now(), []
+    app = report.get("repository") or report["publication"]["repository"]
     for f in report["findings"]:
         fid = f.get("id") if isinstance(f, dict) else None
         if not isinstance(fid, str) or any(k not in f for k in ("title", "finding_kind", "root_causes")):
@@ -220,19 +245,30 @@ def snapshot(con, application: str) -> dict:
             "limitation": None, "marks": marks}
 
 
-def write_snapshot(root: Path, application: str, out: Path, db: str | None = None) -> dict:
+def write_snapshot(root: Path, application: str, out: Path, db: str | None = None, *,
+                   readonly: bool = False, fallback: Path | None = None) -> dict:
     doc = {"schema_version": "2.0", "application": application, "generated_at": _now(),
            "limitation": None, "marks": []}
     try:
         path = resolve_db_path(root, db)
         if path.exists():   # never create the db just to snapshot it
-            con = connect(path)
+            con = connect_readonly(path) if readonly else connect(path)
             try:
                 doc = snapshot(con, application)
             finally:
                 con.close()
+        elif readonly:
+            raise FileNotFoundError("missing")
     except (ValueError, OSError, sqlite3.Error) as exc:  # TriageError is a ValueError; never block init
-        doc["limitation"] = f"triage.db unreadable: {exc}"[:1000]
+        missing = isinstance(exc, FileNotFoundError)
+        doc["limitation"] = f"triage.db {'missing' if missing else f'unreadable: {exc}'}"[:1000]
+        if readonly and fallback and Path(fallback).is_file():
+            try:
+                marks = json.loads(Path(fallback).read_text(encoding="utf-8"))["marks"]
+                doc["marks"] = marks if isinstance(marks, list) else []
+                doc["limitation"] = (doc["limitation"] + "; marks from the selected audit's snapshot")[:1000]
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(f".{out.name}.{os.getpid()}.tmp")

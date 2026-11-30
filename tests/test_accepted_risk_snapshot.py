@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from triage_store import add_mark, connect, index_run  # noqa: E402
+from triage_store import add_mark, connect, index_run, withdraw_mark, write_snapshot  # noqa: E402
 
 
 def init(tmp: Path, db: Path):
@@ -48,3 +48,42 @@ def test_init_without_db_snapshots_empty_and_creates_nothing():
         tmp = Path(t); db = tmp / "missing.db"
         _, _, _, doc = init(tmp, db)
         assert doc["marks"] == [] and not db.exists()
+
+
+def seeded_db(tmp: Path):
+    db = tmp / "triage" / "t.db"
+    base = tmp / "seed"; (base / "report").mkdir(parents=True)
+    fs = [{"id": f"F-00{i}", "title": "T", "finding_kind": "code", "severity": "high",
+           "root_causes": [{"file": f"a{i}.py", "line": 1, "scope": "f", "mechanism": "m"}]} for i in (1, 2)]
+    (base / "report/security-report.json").write_text(json.dumps({"run_id": "old", "repository": "app", "findings": fs}))
+    con = connect(db); index_run(con, base)
+    active = add_mark(con, "old", "F-001", "accepted")["mark"]["mark_id"]
+    gone = add_mark(con, "old", "F-002", "accepted")["mark"]["mark_id"]
+    withdraw_mark(con, gone); con.close()
+    for p in db.parent.glob("t.db-*"):
+        p.unlink()
+    return db, active
+
+
+def test_readonly_snapshot_never_writes_db(tmp_path):
+    db, active = seeded_db(tmp_path)
+    before = {p.name: p.read_bytes() for p in db.parent.iterdir()}
+    doc = write_snapshot(tmp_path, "app", tmp_path / "out.json", str(db), readonly=True)
+    assert [m["mark_id"] for m in doc["marks"]] == [active] and doc["limitation"] is None
+    assert {p.name: p.read_bytes() for p in db.parent.iterdir()} == before
+
+
+def test_readonly_snapshot_missing_db_uses_fallback(tmp_path):
+    audit = tmp_path / "audit.json"
+    audit.write_text(json.dumps({"marks": [{"mark_id": "b" * 32, "fingerprint": "f"}]}))
+    absent = tmp_path / "absent.db"
+    doc = write_snapshot(tmp_path, "app", tmp_path / "out.json", str(absent), readonly=True, fallback=audit)
+    assert doc["marks"] == json.loads(audit.read_text())["marks"]
+    assert "triage.db" in doc["limitation"] and not absent.exists()
+
+
+def test_snapshot_unchanged_after_later_withdraw(tmp_path):
+    db, active = seeded_db(tmp_path); out = tmp_path / "out.json"
+    write_snapshot(tmp_path, "app", out, str(db), readonly=True); first = out.read_bytes()
+    con = connect(db); withdraw_mark(con, active); con.close()
+    assert out.read_bytes() == first

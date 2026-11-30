@@ -16,6 +16,7 @@ import uuid
 import advantage_contract as core
 import advantage_pipeline as pipeline
 from artifact_policy import publication_content_error
+from cwe_catalog import finalize_cwe, load_catalog
 from dossier_contract import dossier_hash, validate_dossier_review
 from evidence_refs import _parts
 from model_routing import split_selector
@@ -187,6 +188,7 @@ class RetainedEvidence:
                     raise ValueError("accepted review was omitted from final authority: " + fid)
                 continue
             effective = review["corrected_finding"] if review["status"] == "corrected" else candidates[fid]
+            effective = finalize_cwe(Path(c["baseline"]["root"]), candidates[fid], review, effective, load_catalog(), allow_frozen=True)
             expected = {**effective, "verdict": "confirmed", "model_diversity": review["model_diversity"],
                         "independent_verification_ref": expected_ref}
             expected.pop("assessment_context", None)

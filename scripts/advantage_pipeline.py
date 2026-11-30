@@ -16,6 +16,8 @@ from functools import lru_cache
 from pathlib import Path
 
 import advantage_contract as core
+from accepted_risk import frozen_relations
+from cwe_catalog import finalize_cwe, load_catalog
 from artifact_policy import DEFAULT_ARTIFACT_LIMIT, publication_content_error
 from dossier_contract import DossierAuthoringError, dossier_hash, validate_dossier, validate_dossier_review, _validate_source_example
 from evidence_accounting import diagnostic, summarize, validate_non_promoted
@@ -1657,6 +1659,12 @@ def verification_projection(context):
             if result["finding_id"] != fid or result["assignment_sha256"] != core.digest(assignment):
                 raise ValueError("review does not bind its dossier assignment")
             validate_admission(context, "final-verification", fid, result, relative, core.digest(assignment))
+            effective = result["corrected_finding"] if result["status"] == "corrected" else candidates[fid]
+            if result["status"] in {"verified", "corrected"}:
+                if result["status"] == "corrected" and frozen_relations(effective) != frozen_relations(candidates[fid]):
+                    raise ValueError("a corrected finding cannot change frozen CWE relations")
+                effective = finalize_cwe(Path(context["baseline"]["root"]), candidates[fid], result, effective,
+                                         load_catalog(), allow_frozen=True)
         except (ValueError, OSError, KeyError, TypeError):
             reason = "No usable independent review was admitted; the finding remains unconfirmed."
             outcome = unsuccessful_outcome(workers, fid)
@@ -1664,7 +1672,6 @@ def verification_projection(context):
                 "reason": reason,
                 "assignment_ref": "final-verification/assignments.json"})
             continue
-        effective = result["corrected_finding"] if result["status"] == "corrected" else candidates[fid]
         accepted = result["status"] in {"verified", "corrected"}
         result_map[fid] = result
         documents.append(result)

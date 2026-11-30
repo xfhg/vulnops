@@ -1551,7 +1551,9 @@ useful security proof within live deadlines/resource/concurrency controls, not a
 max_attempts dispatch gate.
 Never rewrite native worker statuses, fabricate reviews, reset IDs, add a repair
 pool or redispatch healthy work. Missing assessments are not clean/zero-vulnerability
-claims. Malformed dossiers provide no publication authority or empty success.
+claims. Advantage reviewers return `cwe_reviews` for every non-frozen model CWE
+relation and never review or change a `frozen` one; a missing, invalid or frozen-altering
+review leaves that finding unconfirmed, never failing the phase. Malformed dossiers provide no publication authority or empty success.
 Reject foreign provenance locally; corrupted execution-wide ownership, unsafe
 access, forbidden execution and secret disclosure remain hard safety failures.
 

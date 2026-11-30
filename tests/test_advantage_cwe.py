@@ -212,3 +212,74 @@ class AcceptedRevalidationTests(unittest.TestCase):
             self.assertEqual(main(["advantage-accepted", "--context", str(path)]), 0)
         self.assertEqual(json.loads(out.getvalue()), {"F-003": {
             "mark_id": MARK, "mark_reason": "Accepted by the owner.", "cwe_relations": prior["cwe_relations"]}})
+
+
+import json
+
+
+def dump(v):
+    return json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+class AdvantageReviewCweTests(unittest.TestCase):
+    locals().update({k: v for k, v in vars(fixture.AdvantagePipelineTests).items()
+                     if callable(v) and not k.startswith("test_")})
+
+    def projected(self, mutate, status="verified"):
+        synthesis = pipeline.admitted_synthesis(self.context, self.synthesis_fixture())
+        mutate(synthesis["findings"][0]) if mutate else None
+        fixture.put(self.base / "synthesis/findings.json", synthesis)
+        assignments = pipeline.verification_assignments(self.context)
+        fixture.put(self.base / "final-verification/assignments.json", assignments)
+        finding, assignment = synthesis["findings"][0], assignments["assignments"][0]
+        result = fixture.authored_review(self.context, finding, assignment)
+        return synthesis, assignment, result
+
+    def project_with(self, result, assignment, finding):
+        from unittest.mock import patch
+        with patch.object(pipeline, "owned"):
+            self.native_start("final-verification", finding["id"])
+            self.publish("final-verification", result)
+        return pipeline.verification_projection(self.context)
+
+    def test_final_finding_applies_cwe_reviews(self):
+        synthesis, assignment, result = self.projected(None)
+        first = result["cwe_reviews"][0]
+        first.update(outcome="corrected", cwe_id=564)
+        out = self.project_with(result, assignment, synthesis["findings"][0])
+        rel0 = out["findings"][0]["cwe_relations"][0]
+        self.assertEqual((rel0["cwe_id"], rel0["corrected_from"], rel0["review"]), (564, 89, "corrected"))
+
+    def test_missing_cwe_review_leaves_finding_unconfirmed(self):
+        synthesis, assignment, result = self.projected(None)
+        del result["cwe_reviews"]
+        out = self.project_with(result, assignment, synthesis["findings"][0])
+        self.assertEqual(out["findings"], [])
+        self.assertEqual(out["unconfirmed"][0]["finding_id"], "F-001")
+
+    def frozen(self, finding):
+        finding["cwe_relations"][0]["frozen"] = dict(F)
+        finding["cwe_relations"][0]["review"] = "confirmed"
+
+    def test_frozen_relation_survives_to_final_unchanged(self):
+        synthesis, assignment, result = self.projected(self.frozen)
+        frozen = synthesis["findings"][0]["cwe_relations"][0]
+        result["cwe_reviews"] = [r for r in result["cwe_reviews"] if r["primitive_id"] != frozen["primitive_id"]]
+        out = self.project_with(result, assignment, synthesis["findings"][0])
+        self.assertEqual(out["findings"][0]["cwe_relations"][0], frozen)
+
+    def test_corrected_finding_cannot_change_frozen_relation(self):
+        synthesis, assignment, result = self.projected(self.frozen)
+        frozen = synthesis["findings"][0]["cwe_relations"][0]
+        corrected = copy.deepcopy(synthesis["findings"][0])
+        corrected["cwe_relations"][0]["cwe_id"] = 862
+        corrected["impact"] = corrected["impact"] + " Adjusted."
+        result = fixture.authored_review(self.context, corrected, assignment)
+        result.update(status="corrected", corrected_finding=corrected, corrections=[
+            {"field": "impact", "before": synthesis["findings"][0]["impact"], "after": corrected["impact"], "reason": "Reviewed."},
+            {"field": "cwe_relations", "before": dump(synthesis["findings"][0]["cwe_relations"]),
+             "after": dump(corrected["cwe_relations"]), "reason": "Reviewed."}])
+        result["cwe_reviews"] = [r for r in result["cwe_reviews"] if r["primitive_id"] != frozen["primitive_id"]]
+        out = self.project_with(result, assignment, synthesis["findings"][0])
+        self.assertEqual(out["findings"], [])
+        self.assertEqual(out["unconfirmed"][0]["finding_id"], "F-001")

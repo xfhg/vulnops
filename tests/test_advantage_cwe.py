@@ -91,6 +91,20 @@ def test_frozen_chain_step_must_match_a_baseline_relation():
     assert frozen_cwe_errors(bad, link, baseline, {"B-1": MARK})
 
 
+def test_chain_step_from_accepted_baseline_must_be_frozen():
+    link = {"classification": "new_chain", "baseline_ids": ["B-1"]}
+    remapped = chain_finding([step_rel("P-1", 22), step_rel("P-2", 862)])   # inherited step re-mapped, no frozen
+    assert frozen_cwe_errors(remapped, link, baseline, {"B-1": MARK})
+    assert frozen_cwe_errors(remapped, link, baseline, {}) == []           # not accepted: mapped normally
+
+
+def test_frozen_rejected_on_new_assessments():
+    for cls in ("impact_expansion", "baseline_correction", "new_root"):
+        link = {"classification": cls, "baseline_ids": ["B-1"]}
+        assert frozen_cwe_errors(copy_with_frozen(base_finding, "B-1", MARK), link, baseline, {"B-1": MARK})
+        assert frozen_cwe_errors(code_finding(rel(862)), link, baseline, {"B-1": MARK}) == []
+
+
 def test_frozen_requires_accepted_linked_baseline():
     assert frozen_cwe_errors(ok_chain, {"classification": "new_chain", "baseline_ids": []}, baseline, {"B-1": MARK})
     assert frozen_cwe_errors(ok_chain, {"classification": "new_chain", "baseline_ids": ["B-1"]}, baseline, {})

@@ -190,6 +190,14 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def _ts(value: str) -> datetime:
+    """Parse an ISO-8601 timestamp with an explicit offset; local and browser precisions differ."""
+    t = datetime.fromisoformat(value)
+    if t.tzinfo is None:
+        raise ValueError("timestamp needs a UTC offset")
+    return t
+
+
 def index_run(con: sqlite3.Connection, scan_base: Path, catalog: Catalog | None = None) -> dict:
     catalog = catalog or load_catalog()
     path = Path(scan_base) / "report/security-report.json"
@@ -314,6 +322,12 @@ def import_marks(con, document: dict) -> dict:
             continue
         if not isinstance(m.get("withdrawn_at"), (str, type(None))):
             problems.append(f"marks[{i}]: withdrawn_at must be a string or null")
+        for k in ("marked_at", "withdrawn_at"):
+            try:
+                if isinstance(m.get(k), str):
+                    _ts(m[k])
+            except ValueError:
+                problems.append(f"marks[{i}]: {k} is not an ISO-8601 timestamp with a UTC offset")
         row = con.execute("SELECT application, fingerprint FROM finding WHERE run_id=? AND finding_id=?",
                           (m["origin_run_id"], m["origin_finding_id"])).fetchone()
         if not m["reason"].strip():
@@ -326,7 +340,6 @@ def import_marks(con, document: dict) -> dict:
             todo.append((i, row, m))
     if problems:
         raise TriageError("; ".join(problems))
-    # ponytail: timestamps compare as ISO-8601 UTC "Z" strings, as both _now() and the browser export write them
     out = {"imported": [], "merged": [], "withdrawn": [], "skipped": []}
     with con:
         con.execute("BEGIN IMMEDIATE")
@@ -334,14 +347,15 @@ def import_marks(con, document: dict) -> dict:
             active = con.execute("SELECT mark_id, marked_at FROM mark WHERE application=? AND fingerprint=?"
                                  " AND withdrawn_at IS NULL", key).fetchone()
             if m.get("withdrawn_at") is not None:   # browser withdrawal: withdraw an older active mark, if any
-                if active and active[1] <= m["withdrawn_at"]:
+                if active and _ts(active[1]) <= _ts(m["withdrawn_at"]):
                     con.execute("UPDATE mark SET withdrawn_at=? WHERE mark_id=?", (m["withdrawn_at"], active[0]))
                     out["withdrawn"].append(active[0])
                 continue
             if active is None:
-                last = con.execute("SELECT max(withdrawn_at) FROM mark WHERE application=? AND fingerprint=?",
-                                   key).fetchone()[0]
-                if last is not None and last > m["marked_at"]:   # withdrawn here after the browser marked it
+                last = max((_ts(w) for (w,) in con.execute(
+                    "SELECT withdrawn_at FROM mark WHERE application=? AND fingerprint=? AND withdrawn_at IS NOT NULL",
+                    key)), default=None)
+                if last is not None and last > _ts(m["marked_at"]):   # withdrawn here after the browser marked it
                     out["skipped"].append(f"marks[{i}]")
                     continue
             r = _add_mark(con, m["origin_run_id"], m["origin_finding_id"], m["reason"], m["marked_at"], True)

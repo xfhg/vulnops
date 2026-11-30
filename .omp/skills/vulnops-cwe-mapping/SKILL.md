@@ -42,7 +42,8 @@ Each command prints `catalog_version`; copy it into every relation's `catalog_ve
 - `chain`: one relation per primitive step, in primitive order, `role: step`,
   `source: model`, with `primitive_id` set to that step's primitive.
 - `dependency`: `role: advisory`, `source: advisory`. Use exactly the advisory's own
-  CWE IDs; if the advisory lists none, one `no_precise_cwe` relation.
+  CWE IDs; if the advisory lists none (or has no `cwe_ids`, from before CWE data), one
+  `no_precise_cwe` relation.
 - `primitive_id` is set if and only if `role` is `step`.
 - `cwe_id` is null if and only if `review` is `no_precise_cwe`.
 
@@ -61,7 +62,9 @@ with the `mark_id` and `cwe_relations` to copy, using
 - Revalidating such a finding: its whole `cwe_relations` list, unchanged, each frozen.
 - A chain step it supplies: its matching relation, frozen, as that step's relation. It
   keeps its original `source` (e.g. `secret_table`, `advisory`); other chain steps stay
-  `model`.
+  `model`. Every accepted baseline in a chain's `baseline_ids` needs a frozen step.
+- Impact expansions, baseline corrections and new roots are new assessments: map their
+  CWEs normally; a frozen relation there fails the finding.
 - A pre-CWE baseline finding without `cwe_relations` is mapped normally.
 - Frozen relations skip stage, catalog-version and evidence checks and take no
   `cwe_reviews`; a review of one fails the finding. Outside Advantage they are invalid.

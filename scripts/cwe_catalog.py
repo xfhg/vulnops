@@ -190,10 +190,11 @@ def synthesis_cwe_errors(scan: Path, doc: dict, catalog: Catalog, *, allow_froze
                 except (OSError, ValueError, AttributeError):
                     advisories = {}
             a = advisories.get(((f.get("dependency") or {}).get("advisory_id")))
-            if a is None or not isinstance(a.get("cwe_ids"), list):
+            # A Tool Collection checkpoint from before CWE data omits cwe_ids: it lists none (no_precise_cwe).
+            if a is None or not isinstance(a.get("cwe_ids", []), list):
                 errs.append(f"{fid} advisory CWE data unavailable")
                 continue
-            adv_cwes = a["cwe_ids"]
+            adv_cwes = a.get("cwe_ids", [])
         errs.extend(validate_cwe_relations(f, catalog, stage="synthesis", advisory_cwes=adv_cwes,
                                            allow_frozen=allow_frozen))
     return errs

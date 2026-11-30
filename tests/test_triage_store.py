@@ -307,6 +307,16 @@ def test_import_skips_marks_older_than_a_local_withdrawal(tmp_path):
     with pytest.raises(TriageError): import_marks(con, export(item(withdrawn_at=5)))
 
 
+def test_import_compares_timestamps_of_mixed_precision_chronologically(tmp_path):
+    con = connect(tmp_path / "t.db"); index_run(con, scan(tmp_path, [finding()]))
+    mid = add_mark(con, "run-1", "F-001", "local", marked_at="2026-11-20T12:00:00Z")["mark"]["mark_id"]
+    out = import_marks(con, export(item(withdrawn_at="2026-11-20T12:00:00.900Z")))   # browser ms, same second
+    assert out["withdrawn"] == [mid]
+    out = import_marks(con, export(item(marked_at="2026-11-20T12:00:01Z")))           # newer than that withdrawal
+    assert len(out["imported"]) == 1 and out["skipped"] == []
+    with pytest.raises(TriageError, match="ISO-8601"): import_marks(con, export(item(marked_at="yesterday")))
+
+
 VECTORS = ROOT / "stake/tests/fixtures/fingerprint-vectors.json"
 
 

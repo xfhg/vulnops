@@ -87,6 +87,16 @@ def frozen_cwe_errors(finding: dict, link: dict, baseline: dict[str, dict], acce
                 if ([strip(r, {"frozen"}) for r in rels] != prior or
                         any(r.get("frozen") != {"baseline_finding_id": bid, "mark_id": accepted[bid]} for r in rels)):
                     errors.append(f"{fid} revalidates accepted-risk baseline {bid}: copy its cwe_relations unchanged, frozen")
+    elif finding.get("finding_kind") == "chain":
+        # A chain's baseline_ids are its inherited primitives: an accepted one keeps its CWE as a frozen step.
+        named = {(r["frozen"] if isinstance(r["frozen"], dict) else {}).get("baseline_finding_id")
+                 for r in frozen_relations(finding)}
+        for bid in link["baseline_ids"]:
+            if bid in accepted and (baseline.get(bid) or {}).get("cwe_relations") and bid not in named:
+                errors.append(f"{fid} chain step from accepted-risk baseline {bid}: copy its relation frozen")
+    elif frozen_relations(finding):
+        errors.append(f"{fid} {link['classification']} is a new assessment: frozen CWEs only revalidate an "
+                      "accepted-risk baseline finding or supply a chain step")
     return errors
 
 

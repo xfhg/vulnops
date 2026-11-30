@@ -179,7 +179,9 @@ lists the accepted-risk baseline findings with their `mark_id` and `cwe_relation
 Never re-map those CWEs. Revalidating such a finding, copy its `cwe_relations`
 unchanged, each with `frozen: {baseline_finding_id, mark_id}`; when it supplies a
 chain step, use its matching relation frozen for that step (role `step`, that
-`primitive_id`, original `source`). The finalizer excludes a dossier whose relations
+`primitive_id`, original `source`); every accepted baseline in a chain's
+`baseline_ids` needs one. Impact expansions, corrections and new roots are new
+assessments: map them normally, never frozen. The finalizer excludes a dossier whose relations
 break these rules and records the CWE errors in its exclusion reason.
 
 For canonical final publication run

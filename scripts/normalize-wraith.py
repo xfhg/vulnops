@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Normalize the actual Wraith envelope without retaining raw tool output."""
 from __future__ import annotations
-import argparse, hashlib, json, os, subprocess, sys
+import argparse, hashlib, json, os, re, subprocess, sys, zipfile
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); from osv_snapshot import target_path
 
 def now() -> str: return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 def write(path: Path, doc: object) -> bytes:
@@ -14,8 +16,22 @@ def write(path: Path, doc: object) -> bytes:
 def severity(value: object) -> str:
     text = str(value or "unknown").lower()
     return text if text in {"critical", "high", "medium", "low", "unknown"} else "unknown"
+@lru_cache(maxsize=None)  # ponytail: one open zip per ecosystem for this short-lived CLI process
+def _osv_zip(cache_root: Path, ecosystem: str) -> zipfile.ZipFile | None:
+    try: return zipfile.ZipFile(target_path(cache_root, ecosystem))
+    except Exception: return None
+def osv_cwe_ids(cache_root: Path, ecosystem: str, advisory_id: str) -> list[int]:
+    z=_osv_zip(Path(cache_root), ecosystem)
+    if z is None: return []
+    def rec(name: str) -> tuple[list[int], list[str]]:
+        try:  # hostile/corrupt record -> nothing for this record only
+            r=json.loads(z.read(f"{name}.json")); ds=r.get("database_specific"); cw=ds.get("cwe_ids") if isinstance(ds,dict) else None; al=r.get("aliases")
+            return (sorted({int(m.group(1)) for c in cw if isinstance(c,str) and (m:=re.fullmatch(r"CWE-([1-9][0-9]{0,8})", c))} if isinstance(cw,list) else set()), [x for x in al if isinstance(x,str)] if isinstance(al,list) else [])
+        except Exception: return [], []
+    found, aliases=rec(advisory_id)
+    return found or next((f for al in aliases if (f:=rec(al)[0])), [])
 def main() -> int:
-    p=argparse.ArgumentParser(); p.add_argument("--repo", type=Path, required=True); p.add_argument("--lockfile", type=Path, required=True); p.add_argument("--ecosystem", required=True); p.add_argument("--database-snapshot", required=True); p.add_argument("--database-sha256", required=True); p.add_argument("--scanner-exit-status", type=int, choices=(0, 1), required=True); p.add_argument("--output", type=Path, required=True); p.add_argument("--receipt", type=Path, required=True); a=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument("--repo", type=Path, required=True); p.add_argument("--lockfile", type=Path, required=True); p.add_argument("--ecosystem", required=True); p.add_argument("--database-snapshot", required=True); p.add_argument("--database-sha256", required=True); p.add_argument("--scanner-exit-status", type=int, choices=(0, 1), required=True); p.add_argument("--osv-cache", type=Path); p.add_argument("--output", type=Path, required=True); p.add_argument("--receipt", type=Path, required=True); a=p.parse_args()
     started=now()
     try: raw=json.load(sys.stdin)
     except json.JSONDecodeError as exc: raise SystemExit(f"Wraith emitted malformed JSON: {exc}")
@@ -39,7 +55,7 @@ def main() -> int:
             if not name or not advisory: raise SystemExit("Wraith result is missing package or advisory ID")
             stable=hashlib.sha256("\0".join((ecosystem,name,version,advisory)).encode()).hexdigest()[:16]
             refs=[str(item)[:512] for item in vuln.get("References", []) if isinstance(item,str)][:10]
-            advisories.append({"id":f"SCA-{stable}","advisory_id":advisory,"package":name,"version":version,"ecosystem":ecosystem,"severity":severity(vuln.get("Severity")),"summary":str(vuln.get("Summary", ""))[:1000],"references":refs,"source_lockfile":lockfile_ref})
+            advisories.append({"id":f"SCA-{stable}","advisory_id":advisory,"package":name,"version":version,"ecosystem":ecosystem,"severity":severity(vuln.get("Severity")),"summary":str(vuln.get("Summary", ""))[:1000],"references":refs,"source_lockfile":lockfile_ref, **({"cwe_ids":osv_cwe_ids(a.osv_cache,a.ecosystem,advisory)} if a.osv_cache else {})})
     package_count=raw.get("package_count"); vulnerability_count=raw.get("vulnerability_count")
     if not isinstance(package_count,int) or package_count < 0: raise SystemExit("Wraith package_count must be a non-negative integer")
     if package_count != len(raw["results"]): raise SystemExit("Wraith package_count does not match results")

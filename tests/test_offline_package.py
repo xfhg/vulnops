@@ -136,7 +136,7 @@ def exercise_relocated_gap_package(platform: str | None = None) -> dict:
             "generated editor adapters must not enter the native-only fixture",
         )
         native_skills = verify_native_skill_references(relocated)
-        case.assertEqual(len(native_skills), 30)
+        case.assertEqual(len(native_skills), 31)
         case.assertEqual(
             native_skills,
             {path.parent.name for path in (relocated / ".omp/skills").glob("*/SKILL.md")},

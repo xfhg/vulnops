@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from intrusion_contract import OBLIGATIONS
 from model_identity import contributor_union, diversity_summary, finding_diversity
 from model_routing import GROUP_AGENTS, audit_routing, resolve_routing
-from test_dossiers import add_dossier, review_dossier, seed_objective
+from test_dossiers import add_dossier, review_dossier, seed_objective, with_cwe
 from test_report_outcome_categories import report_context
 from test_run_lifecycle import activate_publisher
 from test_investigation_identity import completed_prior
@@ -51,11 +51,11 @@ def edge(left, right):
 
 
 def finding(ids=(), fid="F-001"):
-    return add_dossier({"id": fid, "finding_kind": "chain" if ids else "code", "origin": "composite_chain" if ids else "independent_discovery", "title": "Scoped authority crossing", "category": "authorization", "severity": "high", "risk_score": 80, "confidence": "high", "status": "verified", "attacker": {"perspective": "tenant user", "starting_access": "account", "boundary_crossed": "resource authority"}, "intended_behavior": "Preserve tenant scope", "root_causes": [{"file": "source.txt", "line": 1, "scope": "handler", "mechanism": "Missing scoped authorization"}], "trace": [{"kind": "entrypoint", "file": "source.txt", "line": 1, "scope": "handler", "description": "Actor-controlled entry"}, {"kind": "sink", "file": "source.txt", "line": 1, "scope": "effect", "description": "Sensitive effect"}], "conditions": ["same tenant and active session"], "impact": "Unauthorized scoped write", "remediation": "Enforce the resource authority", "verification": {"level": "source_verified", "actor": "vulnops-synthesis", "model": PRIMARY, "source_validation_refs": ["evidence.json"], "reproduction_ref": None}, "contributors": [dict(ORIGIN)], "primitive_steps": [{"primitive_id": pid, "input_capability": "tenant-scoped request", "output_capability": "mapped queue credential", "boundary_crossed": "queue handoff", "evidence_refs": ["evidence.json"]} for pid in ids], "transitions": [edge(a, b) for a, b in zip(ids, ids[1:])], "source_refs": [{"kind": "sast", "source_id": "SAST-001", "artifact_ref": "evidence.json"}], "graph_receipt_refs": [], "closure_rationale": "Current scoped evidence supports the claim", "dependency": None, "secret": None})
+    return with_cwe(add_dossier({"id": fid, "finding_kind": "chain" if ids else "code", "origin": "composite_chain" if ids else "independent_discovery", "title": "Scoped authority crossing", "category": "authorization", "severity": "high", "risk_score": 80, "confidence": "high", "status": "verified", "attacker": {"perspective": "tenant user", "starting_access": "account", "boundary_crossed": "resource authority"}, "intended_behavior": "Preserve tenant scope", "root_causes": [{"file": "source.txt", "line": 1, "scope": "handler", "mechanism": "Missing scoped authorization"}], "trace": [{"kind": "entrypoint", "file": "source.txt", "line": 1, "scope": "handler", "description": "Actor-controlled entry"}, {"kind": "sink", "file": "source.txt", "line": 1, "scope": "effect", "description": "Sensitive effect"}], "conditions": ["same tenant and active session"], "impact": "Unauthorized scoped write", "remediation": "Enforce the resource authority", "verification": {"level": "source_verified", "actor": "vulnops-synthesis", "model": PRIMARY, "source_validation_refs": ["evidence.json"], "reproduction_ref": None}, "contributors": [dict(ORIGIN)], "primitive_steps": [{"primitive_id": pid, "input_capability": "tenant-scoped request", "output_capability": "mapped queue credential", "boundary_crossed": "queue handoff", "evidence_refs": ["evidence.json"]} for pid in ids], "transitions": [edge(a, b) for a, b in zip(ids, ids[1:])], "source_refs": [{"kind": "sast", "source_id": "SAST-001", "artifact_ref": "evidence.json"}], "graph_receipt_refs": [], "closure_rationale": "Current scoped evidence supports the claim", "dependency": None, "secret": None}))
 
 
 def result(candidate, status="verified"):
-    return review_dossier(candidate, {"schema_version": "2.0", "finding_id": candidate["id"], "status": status, "closure_reason": "Current source independently inspected", "evidence_refs": ["evidence.json", "source.txt:1"], "primitive_results": [{"primitive_id": p["primitive_id"], "status": "verified", "evidence_refs": ["evidence.json"], "reason": "Scoped capability established"} for p in candidate["primitive_steps"]], "transition_results": copy.deepcopy(candidate["transitions"]), "joint_conditions": resolution(), "corrections": [], "corrected_finding": copy.deepcopy(candidate) if status == "corrected" else None, "actor": "vulnops-independent-verify-one", "model": VERIFIER, "model_diversity": finding_diversity(candidate["contributors"], VERIFIER)})
+    return review_dossier(candidate, {"schema_version": "2.0", "finding_id": candidate["id"], "status": status, "closure_reason": "Current source independently inspected", "evidence_refs": ["evidence.json", "source.txt:1"], "primitive_results": [{"primitive_id": p["primitive_id"], "status": "verified", "evidence_refs": ["evidence.json"], "reason": "Scoped capability established"} for p in candidate["primitive_steps"]], "transition_results": copy.deepcopy(candidate["transitions"]), "joint_conditions": resolution(), "corrections": [], "corrected_finding": copy.deepcopy(candidate) if status == "corrected" else None, "actor": "vulnops-independent-verify-one", "model": VERIFIER, "model_diversity": finding_diversity(candidate["contributors"], VERIFIER), "cwe_reviews": [{"role": r["role"], "primitive_id": r["primitive_id"], "outcome": "confirmed", "cwe_id": r["cwe_id"], "reason": "Reviewed", "evidence_refs": ["source.txt:1"]} for r in candidate["cwe_relations"]]})
 
 def exercise_dossier_finalizers(base):
     """Fixed model outputs exercise publication gates, not semantic model judgment."""
@@ -131,6 +131,22 @@ class InvestigationClosure(unittest.TestCase):
             self.assertEqual(final["findings"][0]["impact"], corrected["impact"])
             self.assertEqual({row["id"] for row in final["non_promoted"]}, {"F-002", "F-003"})
             self.assertEqual(final["findings"][0]["primitive_steps"], corrected["primitive_steps"])
+
+    def test_final_gate_recomputes_reviewed_cwe_relations(self):
+        """The phase gate must reproduce finalizer CWE review application, and reject tampering."""
+        gate = module("validate-phase-v2")
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            _, final, _ = exercise_dossier_finalizers(base)
+            context = json.loads((base / "context.json").read_text())
+            self.assertEqual({r["review"] for r in final["findings"][0]["cwe_relations"]}, {"confirmed"})
+            errors = []
+            gate.validate_final_results(ROOT, base, base / "source", context, final, errors)
+            self.assertEqual(errors, [])
+            final["findings"][0]["cwe_relations"][0]["cwe_id"] = 564
+            errors = []
+            gate.validate_final_results(ROOT, base, base / "source", context, final, errors)
+            self.assertIn("final findings differ from effective independently assessed claims", errors)
 
     def test_corrected_sequence_requires_matching_assessments(self):
         original = finding(["P-A", "P-B"])

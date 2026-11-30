@@ -9,6 +9,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
+from triage_store import write_snapshot
 from codegraph_setup import OPTIONAL_FAILURE, run_setup_command
 from harness_contract import resolved_sast_budget, resolved_intrusion_budget, resolved_experiment_budget, resolved_recon_timeout, resolved_gap_exploration_budget
 from run_lifecycle import AUDIT_PHASE_DIRS, audit_phases, claim_run, normalize_record, run_status, start_attempt, state_lock
@@ -252,6 +253,7 @@ def initialize(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
         "task_ledger": ledger_path,
         "codegraph_runtime": root / ".harness/codegraph" / args.run_id,
         "codegraph_project": root / ".harness/codegraph" / args.run_id / "project",
+        "accepted_risk_snapshot": scan / "triage/accepted-risk-snapshot.json",
     }
     if "gap-exploration" in existing_manifest["phases"]:
         paths["gap_exploration"] = scan / "gap-exploration"
@@ -383,6 +385,8 @@ def initialize(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int
     for task in ledger["tasks"]:
         if isinstance(task, dict) and task.get("status") in {"ok", "degraded", "shallow"}:
             task.setdefault("attempt_id", existing_manifest["phase_attempts"].get(task.get("phase")))
+    if not args.resume:   # freeze the application's active accepted-risk marks into this run
+        write_snapshot(root, args.repo_name, paths["accepted_risk_snapshot"], os.environ.get("VULNOPS_TRIAGE_DB"))
     atomic_write(manifest_path, existing_manifest)
     atomic_write(ledger_path, ledger)
     context_path = Path(os.environ.get("VULNOPS_AUDIT_CONTEXT", root / ".harness/audit-context.json"))

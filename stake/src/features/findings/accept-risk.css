@@ -1,0 +1,12 @@
+.accept-risk{margin-top:18px;max-width:82ch}
+.accept-risk-mark{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid var(--border);border-radius:8px;background:var(--panel-soft)}
+.accept-risk-mark>svg{flex:none;margin-top:2px;color:var(--muted-foreground)}
+.accept-risk-text{flex:1;min-width:0}.accept-risk-text strong{display:block;font-size:11px;font-weight:600;color:var(--text)}
+.accept-risk-text p{margin:3px 0 0;font-size:12px;line-height:1.6;color:var(--muted-foreground);overflow-wrap:anywhere}
+.accept-risk-form{display:flex;flex-direction:column;gap:7px;max-width:560px}
+.accept-risk-form label{font-size:11px;font-weight:500;color:var(--text)}
+.accept-risk-form textarea{font:inherit;font-size:12px;line-height:1.6;color:var(--text);background:var(--panel);border:1px solid var(--control-border);border-radius:6px;padding:9px 11px;resize:vertical;min-height:72px}
+.accept-risk-form textarea::placeholder{color:var(--muted-foreground)}
+.accept-risk-form textarea:focus-visible{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+.accept-risk-actions{display:flex;gap:8px;margin-top:3px}
+.accept-risk .error-text{margin:8px 0 0;font-size:11px}

@@ -17,7 +17,8 @@ from evidence_refs import EvidenceIssue, _parts, artifact_value, source_file, va
 from run_lifecycle import current_assessment
 
 ASPECTS = ("affected_scope", "exploitation", "technical_examples", "impact_limits", "remediation")
-FINAL_FIELDS = {"verdict", "model_diversity", "independent_verification_ref", "assessment_context"}
+# cwe_relations are reviewed separately (cwe_reviews) and rewritten by the finalizer, so they stay out of the dossier hash.
+FINAL_FIELDS = {"verdict", "model_diversity", "independent_verification_ref", "assessment_context", "cwe_relations", "accepted_risk"}
 
 
 class DossierAuthoringError(ValueError):

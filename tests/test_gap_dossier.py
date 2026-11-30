@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import gap_dossier as gap
 from evidence_accounting import account_inputs, synthesis_inputs
 from evidence_refs import artifact_value
-from test_dossiers import sample_finding, seed_objective
+from test_dossiers import sample_finding, seed_objective, with_cwe
 
 
 def module(name):
@@ -86,7 +86,7 @@ class ProtectedGapDossiers(unittest.TestCase):
         return patch.object(gap, "accepted", return_value=self.aggregate)
 
     def supplemental_finding(self):
-        result = copy.deepcopy(self.finding)
+        result = with_cwe(copy.deepcopy(self.finding))
         result.update(id="F-002", contributors=[self.provenance],
             source_refs=[{"kind": "gap-exploration", "source_id": self.candidate["id"],
                           "artifact_ref": self.candidate["artifact_ref"]}])

@@ -5,6 +5,8 @@ import { localEntityKey } from '../../domain';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent, Section, Loading } from '../../components/ui';
 import { RecordView, type EvidenceHandler } from '../../components/RecordView';
 import FindingHeader from './FindingHeader';
+import AcceptRisk from './AcceptRisk';
+import type { TriageMark } from '../../data/triage';
 import SummaryPanel from './SummaryPanel';
 import ReproducePanel from './ReproducePanel';
 import RepairPanel from './RepairPanel';
@@ -12,7 +14,8 @@ import { VerificationPanel, EvidencePanel } from './ReviewPanels';
 import './finding-journey.css';
 const AttackExplorer = lazy(() => import('../attack-explorer/AttackExplorer'));
 
-export default function FindingDetail({ finding, panel, graphMode, selected, repairId, detailRecord = '', contextRunId, backLabel = 'Back to findings', onPanel, onBack, onMode, onSelect, onRepair, onNavigate, onRepairMap, onEvidence }: {
+export default function FindingDetail({ finding, panel, graphMode, selected, repairId, detailRecord = '', contextRunId, backLabel = 'Back to findings', onPanel, onBack, onMode, onSelect, onRepair, onNavigate, onRepairMap, onEvidence, triage }: {
+  triage?: { mark: TriageMark | null; canMark: boolean; onAccept: (reason: string) => Promise<void>; onWithdraw: (markId: string) => Promise<void> };
   finding: FindingRecord; panel: string; graphMode: 'procedure'|'trace'|'composition'; selected: string; repairId: string; detailRecord?: string;
   contextRunId?: string; backLabel?: string;
   onPanel: (panel: string) => void; onBack: () => void; onMode: (mode: 'procedure'|'trace'|'composition') => void;
@@ -59,7 +62,7 @@ export default function FindingDetail({ finding, panel, graphMode, selected, rep
   const openOverlay = (id: string) => navigate({ panel: 'graph', mode: 'procedure', repair: id || null, selected: null, detailRecord: null });
 
   return <article className="finding-detail"><Button variant="ghost" size="sm" className="back-button" onClick={onBack}><ArrowLeft size={15} />{backLabel}</Button>
-    <FindingHeader finding={finding} onRepair={finding.hasDossier ? () => openRepair('') : undefined} onReproduce={finding.hasDossier ? () => changePanel('reproduce') : undefined}/>
+    <FindingHeader finding={finding} onRepair={finding.hasDossier ? () => openRepair('') : undefined} onReproduce={finding.hasDossier ? () => changePanel('reproduce') : undefined}>{triage && <AcceptRisk finding={finding} {...triage}/>}</FindingHeader>
     {contextRunId && contextRunId !== finding.runId && finding.historicalIn.includes(contextRunId) && <div className="info-banner">Historical baseline context for {contextRunId}. Owning execution: {finding.runId}.</div>}
     {finding.conflicted && <div className="warning-banner"><AlertTriangle size={18} />This historical identity has conflicting representations. Its content is not included in a deduplicated combined total.</div>}
     {!finding.hasDossier ? <Section title="Recorded disposition" caption="A complete accepted dossier is not available for this record."><RecordView value={finding.raw} /></Section> : <div ref={journey} className="finding-journey">
@@ -72,7 +75,7 @@ export default function FindingDetail({ finding, panel, graphMode, selected, rep
           <TabsTrigger value="graph" className="journey-map-tab"><GitBranch size={14}/>Attack map</TabsTrigger>
           <TabsTrigger value="evidence">Evidence</TabsTrigger>
         </TabsList>
-        <TabsContent value="summary"><SummaryPanel finding={finding} onEvidence={onEvidence}/><div className="finding-next-step"><div><Wrench size={19}/><span><strong>Ready to work on the repair?</strong><small>{actions.length} recorded actions · {checks.length} verification checks</small></span></div><Button onClick={() => openRepair(actions[0]?.id ?? '')}>Read repair instructions<ArrowRight size={15}/></Button></div></TabsContent>
+        <TabsContent value="summary"><SummaryPanel finding={finding} onEvidence={onEvidence} accepted={!!triage?.mark}/><div className="finding-next-step"><div><Wrench size={19}/><span><strong>Ready to work on the repair?</strong><small>{actions.length} recorded actions · {checks.length} verification checks</small></span></div><Button onClick={() => openRepair(actions[0]?.id ?? '')}>Read repair instructions<ArrowRight size={15}/></Button></div></TabsContent>
         <TabsContent value="reproduce"><ReproducePanel finding={finding} onStep={openStepMap} onRecordStep={id => openRecord('step', id)} onRepair={openRepair} onEvidence={onEvidence}/><div className="finding-next-step"><span>Continue from the recorded procedure to its control changes.</span><Button onClick={() => openRepair(repairId || actions[0]?.id || '')}>Read repair instructions<ArrowRight size={15}/></Button></div></TabsContent>
         <TabsContent value="repair"><RepairPanel finding={finding} repairId={repairId} onRepair={openOverlay} onRepairMap={onRepairMap} onActionSelect={openRepair} onExample={(id, actionId) => openRecord('example', id, actionId)} onStep={(id, actionId) => openRecord('step', id, actionId)} onVerify={() => changePanel('verify')} onEvidence={onEvidence}/></TabsContent>
         <TabsContent value="verify"><div className="finding-check-context"><span>Verification checks for {finding.id}</span><Button variant="outline" size="sm" onClick={() => openRepair(repairId || actions[0]?.id || '')}><Wrench size={14}/>Back to repair instructions</Button></div><VerificationPanel finding={finding} onEvidence={onEvidence}/></TabsContent>

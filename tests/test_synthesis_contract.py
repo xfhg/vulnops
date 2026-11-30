@@ -17,7 +17,7 @@ import gap_dossier as gap
 import synthesis_contract as contract
 from dossier_contract import validate_publication_schema
 from evidence_accounting import account_inputs, synthesis_inputs
-from test_dossiers import sample_finding
+from test_dossiers import sample_finding, with_cwe
 import test_gap_dossier as gap_fixtures
 from test_gap_dossier import module
 
@@ -28,7 +28,7 @@ STEP = {"primitive_id": "P-001", "input_capability": "Tenant session",
 
 
 def document():
-    return {"schema_version": "2.0", "run_id": "fixture", "findings": [sample_finding()],
+    return {"schema_version": "2.0", "run_id": "fixture", "findings": [with_cwe(sample_finding())],
             "objective_assessments": []}
 
 

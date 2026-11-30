@@ -179,6 +179,10 @@ pending fresh independent success-condition review. Zero findings cannot imply
 global safety; contradicted routes do not disprove an objective or erase other
 unresolved routes.
 
+Every finding must carry `cwe_relations` proposed per `skill://vulnops-cwe-mapping`.
+
+Before finalizing, run `python3 scripts/accepted_risk.py candidates <scan_base>` on your draft. For every candidate, record on that finding `accepted_risk: {mark_id, match: confirmed|rejected, reason}`: confirmed only when it is the same weakness as the previously accepted finding, rejected otherwise. Record nothing for findings without a candidate. A mark never removes, hides or downgrades a finding; investigate and report it fully either way.
+
 For the non-staged path run `python3 scripts/finalize-synthesis.py <scan_base>`.
 Validate the canonical `synthesis` phase only after supplementary completion
 or the non-staged path, then yield. The original-only stage never accepts the phase.
@@ -192,3 +196,4 @@ handoff; do not read transcripts or send findings in messages.
 - `skill://vulnops-audit-core`
 - `skill://vulnops-self-verification`
 - `skill://vulnops-severity-guidance`
+- `skill://vulnops-cwe-mapping`

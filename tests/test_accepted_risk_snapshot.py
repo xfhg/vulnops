@@ -83,7 +83,18 @@ def test_readonly_snapshot_missing_db_uses_fallback(tmp_path):
 
 
 def test_snapshot_unchanged_after_later_withdraw(tmp_path):
-    db, active = seeded_db(tmp_path); out = tmp_path / "out.json"
-    write_snapshot(tmp_path, "app", out, str(db), readonly=True); first = out.read_bytes()
+    db, active = seeded_db(tmp_path); a, b = tmp_path / "a.json", tmp_path / "b.json"
+    files = lambda: {p.name: p.read_bytes() for p in db.parent.iterdir()}
+    before = files()
+    write_snapshot(tmp_path, "app", a, str(db), readonly=True)
+    assert files() == before
+    first = a.read_bytes()
+    assert [m["mark_id"] for m in json.loads(first)["marks"]] == [active]
     con = connect(db); withdraw_mark(con, active); con.close()
-    assert out.read_bytes() == first
+    for p in db.parent.glob("t.db-*"):
+        p.unlink()
+    before = files()
+    write_snapshot(tmp_path, "app", b, str(db), readonly=True)
+    assert files() == before
+    assert json.loads(b.read_text())["marks"] == []
+    assert a.read_bytes() == first

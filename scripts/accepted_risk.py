@@ -47,18 +47,23 @@ def candidates(snapshot: dict, findings: list[dict]) -> list[dict]:
 
 
 def accepted_baseline_ids(snapshot: dict, baseline: dict[str, dict]) -> dict[str, str]:
-    """Baseline finding id -> mark_id (first mark per finding)."""
-    by_fp = {}
+    """Baseline finding id -> mark_id. The audit's own decision wins: a mark it rejected for this finding,
+    or one whose review found the finding changed (needs_rereview), does not make it accepted."""
+    by_fp: dict[str, list[str]] = {}
     for m in snapshot["marks"]:
-        by_fp.setdefault(m["fingerprint"], m["mark_id"])
+        by_fp.setdefault(m["fingerprint"], []).append(m["mark_id"])
     out = {}
     for fid, f in baseline.items():
         try:
             fp = fingerprint(f)
         except (KeyError, IndexError, TypeError, AttributeError):
             continue
-        if fp in by_fp:
-            out[fid] = by_fp[fp]
+        decision = f.get("accepted_risk") if isinstance(f.get("accepted_risk"), dict) else {}
+        refused = decision.get("mark_id") if (decision.get("match") == "rejected"
+                                              or decision.get("review") == "needs_rereview") else None
+        marks = [m for m in by_fp.get(fp, []) if m != refused]
+        if marks:
+            out[fid] = decision["mark_id"] if decision.get("mark_id") in marks else marks[0]
     return out
 
 
@@ -72,9 +77,9 @@ def frozen_cwe_errors(finding: dict, link: dict, baseline: dict[str, dict], acce
     strip = lambda r, keys: {k: v for k, v in r.items() if k not in keys}
     errors = []
     for r in frozen_relations(finding):
-        fz = r["frozen"] if isinstance(r["frozen"], dict) else {}
-        bid = fz.get("baseline_finding_id")
-        if bid not in link["baseline_ids"] or accepted.get(bid) is None or accepted[bid] != fz.get("mark_id"):
+        ref = r["frozen"] if isinstance(r["frozen"], dict) else {}
+        bid = ref.get("baseline_finding_id")
+        if bid not in link["baseline_ids"] or accepted.get(bid) is None or accepted[bid] != ref.get("mark_id"):
             errors.append(f"{fid} frozen CWE-{r.get('cwe_id')} names no linked accepted-risk baseline finding and mark")
         elif strip(r, {"frozen", "role", "primitive_id"}) not in [
                 strip(b, {"role", "primitive_id"}) for b in (baseline.get(bid) or {}).get("cwe_relations") or []]:
@@ -105,8 +110,8 @@ def advantage_accepted_view(context: dict) -> dict:
     from advantage_pipeline import base_of, baseline_findings
     snap = load_snapshot(base_of(context), ADVANTAGE_SNAPSHOT)
     baseline = baseline_findings(context)
-    reasons = {m["mark_id"]: m.get("reason") for m in snap["marks"]}
-    return {fid: {"mark_id": mid, "mark_reason": reasons.get(mid), "cwe_relations": baseline[fid].get("cwe_relations")}
+    # The user's mark reason is left out: the model does not need it, and it is untrusted free text.
+    return {fid: {"mark_id": mid, "cwe_relations": baseline[fid].get("cwe_relations")}
             for fid, mid in accepted_baseline_ids(snap, baseline).items()}
 
 

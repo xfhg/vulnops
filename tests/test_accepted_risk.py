@@ -164,3 +164,16 @@ def test_accepted_baseline_ids_by_fingerprint():
     f, g = finding(), finding(id="F-2", root_causes=[{"file": "other.py", "line": 1, "scope": "h", "mechanism": "m"}])
     assert accepted_baseline_ids({"marks": [{"mark_id": "a" * 32, "fingerprint": fingerprint(f)}]},
                                  {"F-1": f, "F-2": g}) == {"F-1": "a" * 32}
+
+
+def test_accepted_baseline_ids_respects_the_audits_own_decision():
+    a, b = "a" * 32, "b" * 32
+    f = finding()
+    snap = {"marks": [{"mark_id": a, "fingerprint": fingerprint(f)}]}
+    dec = lambda **kw: {**f, "accepted_risk": {"mark_id": a, "match": "confirmed", "review": "holds", **kw}}
+    assert accepted_baseline_ids(snap, {"F-1": dec()}) == {"F-1": a}
+    assert accepted_baseline_ids(snap, {"F-1": dec(match="rejected", review=None)}) == {}   # not the marked finding
+    assert accepted_baseline_ids(snap, {"F-1": dec(review="needs_rereview")}) == {}         # changed since marking
+    two = {"marks": [{"mark_id": b, "fingerprint": fingerprint(f)}, {"mark_id": a, "fingerprint": fingerprint(f)}]}
+    assert accepted_baseline_ids(two, {"F-1": dec()}) == {"F-1": a}                         # the decided mark wins
+    assert accepted_baseline_ids(two, {"F-1": dec(match="rejected", review=None)}) == {"F-1": b}  # another mark

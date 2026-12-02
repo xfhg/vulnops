@@ -118,10 +118,13 @@ def test_pre_part1_accepted_baseline_maps_normally():
 
 def test_apply_reviews_passes_frozen_and_rejects_review_of_frozen():
     f = chain_finding([step_rel("P-1", 639, review="confirmed", frozen=F), step_rel("P-2", 862)])
-    out = apply_cwe_reviews(f, [review("step", "P-2", "confirmed", 862)], cat)
+    out = apply_cwe_reviews(f, [review("step", "P-2", "confirmed", 862)], cat, allow_frozen=True)
     assert out["cwe_relations"][0] == f["cwe_relations"][0]
     with pytest.raises(ValueError, match="frozen CWE accepts no review"):
-        apply_cwe_reviews(f, [review("step", "P-1", "confirmed", 639), review("step", "P-2", "confirmed", 862)], cat)
+        apply_cwe_reviews(f, [review("step", "P-1", "confirmed", 639), review("step", "P-2", "confirmed", 862)], cat,
+                          allow_frozen=True)
+    with pytest.raises(ValueError, match="frozen"):   # an ordinary audit never accepts frozen relations
+        apply_cwe_reviews(f, [review("step", "P-2", "confirmed", 862)], cat)
 
 
 import advantage_pipeline as pipeline  # noqa: E402
@@ -225,7 +228,7 @@ class AcceptedRevalidationTests(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.assertEqual(main(["advantage-accepted", "--context", str(path)]), 0)
         self.assertEqual(json.loads(out.getvalue()), {"F-003": {
-            "mark_id": MARK, "mark_reason": "Accepted by the owner.", "cwe_relations": prior["cwe_relations"]}})
+            "mark_id": MARK, "cwe_relations": prior["cwe_relations"]}})
 
 
 import json
@@ -282,18 +285,39 @@ class AdvantageReviewCweTests(unittest.TestCase):
         out = self.project_with(result, assignment, synthesis["findings"][0])
         self.assertEqual(out["findings"][0]["cwe_relations"][0], frozen)
 
-    def test_corrected_finding_cannot_change_frozen_relation(self):
-        synthesis, assignment, result = self.projected(self.frozen)
-        frozen = synthesis["findings"][0]["cwe_relations"][0]
-        corrected = copy.deepcopy(synthesis["findings"][0])
-        corrected["cwe_relations"][0]["cwe_id"] = 862
+    def corrected_result(self, synthesis, assignment, edit):
+        original = synthesis["findings"][0]
+        corrected = copy.deepcopy(original)
+        edit(corrected["cwe_relations"])
         corrected["impact"] = corrected["impact"] + " Adjusted."
         result = fixture.authored_review(self.context, corrected, assignment)
-        result.update(status="corrected", corrected_finding=corrected, corrections=[
-            {"field": "impact", "before": synthesis["findings"][0]["impact"], "after": corrected["impact"], "reason": "Reviewed."},
-            {"field": "cwe_relations", "before": dump(synthesis["findings"][0]["cwe_relations"]),
-             "after": dump(corrected["cwe_relations"]), "reason": "Reviewed."}])
-        result["cwe_reviews"] = [r for r in result["cwe_reviews"] if r["primitive_id"] != frozen["primitive_id"]]
+        corrections = [{"field": "impact", "before": original["impact"], "after": corrected["impact"], "reason": "Reviewed."}]
+        if corrected["cwe_relations"] != original["cwe_relations"]:
+            corrections.append({"field": "cwe_relations", "before": dump(original["cwe_relations"]),
+                                "after": dump(corrected["cwe_relations"]), "reason": "Reviewed."})
+        result.update(status="corrected", corrected_finding=corrected, corrections=corrections)
+        result["cwe_reviews"] = [r for r in result["cwe_reviews"]
+                                 if r["primitive_id"] != original["cwe_relations"][0]["primitive_id"]]
+        return result
+
+    def test_corrected_finding_cannot_change_frozen_relation(self):
+        synthesis, assignment, _ = self.projected(self.frozen)
+        result = self.corrected_result(synthesis, assignment, lambda rels: rels[0].update(cwe_id=862))
         out = self.project_with(result, assignment, synthesis["findings"][0])
         self.assertEqual(out["findings"], [])
         self.assertEqual(out["unconfirmed"][0]["finding_id"], "F-001")
+
+    def test_corrected_finding_cannot_drop_frozen_relation(self):
+        synthesis, assignment, _ = self.projected(self.frozen)
+        result = self.corrected_result(synthesis, assignment, lambda rels: rels[0].pop("frozen"))
+        relation = result["corrected_finding"]["cwe_relations"][0]  # now an ordinary model relation, reviewed
+        result["cwe_reviews"].append(review(relation["role"], relation["primitive_id"], "confirmed", relation["cwe_id"]))
+        out = self.project_with(result, assignment, synthesis["findings"][0])
+        self.assertEqual(out["findings"], [])
+        self.assertEqual(out["unconfirmed"][0]["finding_id"], "F-001")
+
+    def test_corrected_finding_keeping_frozen_relation_is_confirmed(self):  # control for the two tests above
+        synthesis, assignment, _ = self.projected(self.frozen)
+        result = self.corrected_result(synthesis, assignment, lambda rels: None)
+        out = self.project_with(result, assignment, synthesis["findings"][0])
+        self.assertEqual([f["id"] for f in out["findings"]], ["F-001"])

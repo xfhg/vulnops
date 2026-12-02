@@ -798,9 +798,13 @@ Exit `0` means validated composition decisions permit empty synthesis; do not la
 a model. Exit `2` means candidate or unresolved composition work requires synthesis.
 Other exits fail. Primitive-only updates must be composed or explicitly deferred.
 
-Every synthesized finding carries `cwe_relations` proposed from `config/cwe-catalog.json`, and `finalize-synthesis.py` rejects missing or invalid relations.
+Every synthesized finding carries `cwe_relations` proposed from
+`config/cwe-catalog.json`, and `finalize-synthesis.py` rejects missing or invalid
+relations.
 
-Findings matching a mark in `triage/accepted-risk-snapshot.json` by fingerprint carry `accepted_risk` (confirmed or rejected); `finalize-synthesis.py` rejects a missing or non-candidate decision. Marks never hide or change findings.
+Findings matching a mark in `triage/accepted-risk-snapshot.json` by fingerprint carry
+`accepted_risk` (confirmed or rejected); `finalize-synthesis.py` rejects a missing or
+non-candidate decision. Marks never hide or change findings.
 
 When required, launch top-level task `Synthesis` with agent
 `vulnops-synthesis`. It reads the evidence index, SAST verified findings, and
@@ -874,7 +878,8 @@ Every verifier must:
 - record `assessment_context: {attempt_id: context.attempt_id}` only after actually
   challenging the effective claim against current source;
 - challenge every `source: model` CWE relation of the effective finding and return `cwe_reviews`;
-- for a finding with a confirmed `accepted_risk` match, return `accepted_risk_review` (`holds` or `needs_rereview`): same finding and not worse, never acceptability;
+- for a finding with a confirmed `accepted_risk` match, return `accepted_risk_review`
+  (`holds` or `needs_rereview`): same finding and not worse, never acceptability;
 - write one result under `final-verification/results/<finding-id>.json`;
 - record its canonical `actor` and full assigned `model`, and compute
   finding-specific `model_diversity` against every effective contributor; and
@@ -939,7 +944,9 @@ normalized provider/model with every investigation/review contributor, not the
 publisher, lead or synthesizer. Effort alone is not diversity. Red reviewing Red
 is same-model fresh-context verification regardless of synthesis model.
 Aggregate diversity requires a nonempty accepted set with every finding diverse.
-Findings with a confirmed `accepted_risk` match show an "Accepted risk" label; `summary.accepted_risk` and `summary.accepted_risk_needs_rereview` count them separately and confirmed totals are unchanged.
+Findings with a confirmed `accepted_risk` match show an "Accepted risk" label;
+`summary.accepted_risk` and `summary.accepted_risk_needs_rereview` count them
+separately and confirmed totals are unchanged.
 Keep integrity and assessment distinct: zero confirmed findings may accompany
 `substantially_unresolved`. Preserve actor paths, semantic transitions, scanner
 accounting, established capabilities, unresolved and unscheduled work, experiments,
@@ -1553,7 +1560,8 @@ Never rewrite native worker statuses, fabricate reviews, reset IDs, add a repair
 pool or redispatch healthy work. Missing assessments are not clean/zero-vulnerability
 claims. Advantage reviewers return `cwe_reviews` for every non-frozen model CWE
 relation and never review or change a `frozen` one; a missing, invalid or frozen-altering
-review leaves that finding unconfirmed, never failing the phase. Malformed dossiers provide no publication authority or empty success.
+review leaves that finding unconfirmed, never failing the phase. Malformed dossiers
+provide no publication authority or empty success.
 Reject foreign provenance locally; corrupted execution-wide ownership, unsafe
 access, forbidden execution and secret disclosure remain hard safety failures.
 
@@ -1582,7 +1590,11 @@ No historical assertion grants a current attacker capability without new proof.
 Read complete canonical unreviewed cohorts into baseline intelligence, preserving
 their IDs, reasons and next actions beyond report display caps; never grant them
 accepted capability status.
-Every Advantage dossier carries `cwe_relations`; one relying on a baseline finding matched by `baseline/accepted-risk-snapshot.json` copies that finding's relations unchanged with `frozen` when revalidating it or using it as a chain step (never for impact expansions, corrections or new roots), and `validate_synthesis` rejects missing relations, re-mapped or unfrozen accepted steps and unlinked frozen CWEs.
+Every Advantage dossier carries `cwe_relations`; one relying on a baseline finding
+matched by `baseline/accepted-risk-snapshot.json` copies that finding's relations
+unchanged with `frozen` when revalidating it or using it as a chain step (never for
+impact expansions, corrections or new roots), and `validate_synthesis` rejects
+missing relations, re-mapped or unfrozen accepted steps and unlinked frozen CWEs.
 New investigator and independent verifier results carry
 `assessment_context` with the active `attempt_id` and `assessment_id` after actual
 source review. Retained own accepted outcomes keep their assessed scope and

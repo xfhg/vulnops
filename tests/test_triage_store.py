@@ -438,3 +438,8 @@ def test_index_run_reads_advantage_publication_repository(tmp_path):
     (base / "report/security-report.json").write_text(json.dumps(
         {"run_id": "adv-1", "publication": {"repository": "Synthetic shop"}, "findings": [finding()]}))
     assert index_run(connect(tmp_path / "t.db"), base)["application"] == "Synthetic shop"
+    for publication in ("Synthetic shop", None, ["x"]):   # not an object: a named error, not AttributeError
+        (base / "report/security-report.json").write_text(json.dumps(
+            {"run_id": "adv-2", "publication": publication, "findings": [finding()]}))
+        with pytest.raises(TriageError, match="malformed report"):
+            index_run(connect(tmp_path / "t.db"), base)

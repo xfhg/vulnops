@@ -200,7 +200,8 @@ def synthesis_cwe_errors(scan: Path, doc: dict, catalog: Catalog, *, allow_froze
     return errs
 
 
-def apply_cwe_reviews(finding: dict, reviews: list[dict] | None, catalog: Catalog) -> dict:
+def apply_cwe_reviews(finding: dict, reviews: list[dict] | None, catalog: Catalog, *,
+                      allow_frozen: bool = False) -> dict:
     """Return the finding with independent CWE reviews applied; ValueError (with finding id) on problems."""
     fid = finding.get("id", "?")
     if "cwe_relations" not in finding:
@@ -249,8 +250,7 @@ def apply_cwe_reviews(finding: dict, reviews: list[dict] | None, catalog: Catalo
     if pending:
         raise ValueError(f"{fid} orphan cwe reviews {sorted(pending, key=str)}")
     result = {**finding, "cwe_relations": out}
-    # ponytail: frozen relations only reach here through Advantage synthesis, which already admitted them
-    errs = validate_cwe_relations(result, catalog, stage="final", allow_frozen=True)
+    errs = validate_cwe_relations(result, catalog, stage="final", allow_frozen=allow_frozen)
     if errs:
         raise ValueError("; ".join(errs))
     return result
@@ -274,7 +274,7 @@ def finalize_cwe(scan: Path, candidate: dict, result: dict, finding: dict, catal
                                     allow_frozen=allow_frozen)
         if errs:
             raise ValueError("; ".join(errs))
-    return apply_cwe_reviews(finding, result.get("cwe_reviews"), catalog)
+    return apply_cwe_reviews(finding, result.get("cwe_reviews"), catalog, allow_frozen=allow_frozen)
 
 
 # --- CLI for agents: look entries up without reading the whole catalog ---

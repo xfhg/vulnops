@@ -206,12 +206,13 @@ def index_run(con: sqlite3.Connection, scan_base: Path, catalog: Catalog | None 
             report = json.load(fh)
     except (OSError, ValueError) as exc:
         raise TriageError(f"cannot read report {path}: {exc}") from exc
-    if not (isinstance(report, dict) and isinstance(report.get("run_id"), str)
-            and isinstance(report.get("repository") or (report.get("publication") or {}).get("repository"), str)
+    publication = report.get("publication") if isinstance(report, dict) else None
+    app = isinstance(report, dict) and (report.get("repository")
+                                        or (publication.get("repository") if isinstance(publication, dict) else None))
+    if not (isinstance(report, dict) and isinstance(report.get("run_id"), str) and isinstance(app, str)
             and isinstance(report.get("findings"), list)):
         raise TriageError(f"malformed report {path}: need string run_id, string repository and findings list")
     run_id, now, rows = report["run_id"], _now(), []
-    app = report.get("repository") or report["publication"]["repository"]
     for f in report["findings"]:
         fid = f.get("id") if isinstance(f, dict) else None
         if not isinstance(fid, str) or any(k not in f for k in ("title", "finding_kind", "root_causes")):

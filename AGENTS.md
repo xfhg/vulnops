@@ -1592,8 +1592,8 @@ their IDs, reasons and next actions beyond report display caps; never grant them
 accepted capability status.
 Every Advantage dossier carries `cwe_relations`; one relying on a baseline finding
 matched by `baseline/accepted-risk-snapshot.json` copies that finding's relations
-unchanged with `frozen` when revalidating it or using it as a chain step (never for
-impact expansions, corrections or new roots), and `validate_synthesis` rejects
+unchanged with `frozen` when revalidating it or as a `new_chain` step citing it (never
+for impact expansions, corrections or new roots), and `validate_synthesis` rejects
 missing relations, re-mapped or unfrozen accepted steps and unlinked frozen CWEs.
 New investigator and independent verifier results carry
 `assessment_context` with the active `attempt_id` and `assessment_id` after actual

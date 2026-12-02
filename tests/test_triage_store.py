@@ -317,6 +317,13 @@ def test_import_compares_timestamps_of_mixed_precision_chronologically(tmp_path)
     with pytest.raises(TriageError, match="ISO-8601"): import_marks(con, export(item(marked_at="yesterday")))
 
 
+def test_import_names_a_stored_timestamp_without_offset(tmp_path):
+    con = connect(tmp_path / "t.db"); index_run(con, scan(tmp_path, [finding()]))
+    mid = add_mark(con, "run-1", "F-001", "local", marked_at="2026-11-20 12:00:00")["mark"]["mark_id"]   # legacy row
+    with pytest.raises(TriageError, match=f"mark {mid} has a stored timestamp"):
+        import_marks(con, export(item(withdrawn_at="2026-11-21T00:00:00Z")))
+
+
 VECTORS = ROOT / "stake/tests/fixtures/fingerprint-vectors.json"
 
 

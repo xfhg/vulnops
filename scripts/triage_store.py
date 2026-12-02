@@ -198,6 +198,13 @@ def _ts(value: str) -> datetime:
     return t
 
 
+def _stored_ts(value: str, mark_id: str) -> datetime:
+    try:
+        return _ts(value)
+    except (TypeError, ValueError):
+        raise TriageError(f"mark {mark_id} has a stored timestamp without a UTC offset: {value!r}") from None
+
+
 def index_run(con: sqlite3.Connection, scan_base: Path, catalog: Catalog | None = None) -> dict:
     catalog = catalog or load_catalog()
     path = Path(scan_base) / "report/security-report.json"
@@ -348,14 +355,14 @@ def import_marks(con, document: dict) -> dict:
             active = con.execute("SELECT mark_id, marked_at FROM mark WHERE application=? AND fingerprint=?"
                                  " AND withdrawn_at IS NULL", key).fetchone()
             if m.get("withdrawn_at") is not None:   # browser withdrawal: withdraw an older active mark, if any
-                if active and _ts(active[1]) <= _ts(m["withdrawn_at"]):
+                if active and _stored_ts(active[1], active[0]) <= _ts(m["withdrawn_at"]):
                     con.execute("UPDATE mark SET withdrawn_at=? WHERE mark_id=?", (m["withdrawn_at"], active[0]))
                     out["withdrawn"].append(active[0])
                 continue
             if active is None:
-                last = max((_ts(w) for (w,) in con.execute(
-                    "SELECT withdrawn_at FROM mark WHERE application=? AND fingerprint=? AND withdrawn_at IS NOT NULL",
-                    key)), default=None)
+                last = max((_stored_ts(w, mid) for mid, w in con.execute(
+                    "SELECT mark_id, withdrawn_at FROM mark WHERE application=? AND fingerprint=?"
+                    " AND withdrawn_at IS NOT NULL", key)), default=None)
                 if last is not None and last > _ts(m["marked_at"]):   # withdrawn here after the browser marked it
                     out["skipped"].append(f"marks[{i}]")
                     continue

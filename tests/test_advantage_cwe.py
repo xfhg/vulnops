@@ -91,11 +91,13 @@ def test_frozen_chain_step_must_match_a_baseline_relation():
     assert frozen_cwe_errors(bad, link, baseline, {"B-1": MARK})
 
 
-def test_chain_step_from_accepted_baseline_must_be_frozen():
+def test_chain_step_citing_accepted_baseline_must_be_frozen():
     link = {"classification": "new_chain", "baseline_ids": ["B-1"]}
-    remapped = chain_finding([step_rel("P-1", 22), step_rel("P-2", 862)])   # inherited step re-mapped, no frozen
-    assert frozen_cwe_errors(remapped, link, baseline, {"B-1": MARK})
-    assert frozen_cwe_errors(remapped, link, baseline, {}) == []           # not accepted: mapped normally
+    remapped = chain_finding([step_rel("P-1", 22), step_rel("P-2", 862)])   # P-1 is B-1, re-mapped
+    assert frozen_cwe_errors(remapped, link, baseline, {"B-1": MARK}, {"P-1": "B-1"})
+    assert frozen_cwe_errors(ok_chain, link, baseline, {"B-1": MARK}, {"P-1": "B-1"}) == []
+    # B-1 cited only as supporting evidence, not as a step: steps are mapped normally
+    assert frozen_cwe_errors(remapped, link, baseline, {"B-1": MARK}, {}) == []
 
 
 def test_frozen_rejected_on_new_assessments():
@@ -103,6 +105,7 @@ def test_frozen_rejected_on_new_assessments():
         link = {"classification": cls, "baseline_ids": ["B-1"]}
         assert frozen_cwe_errors(copy_with_frozen(base_finding, "B-1", MARK), link, baseline, {"B-1": MARK})
         assert frozen_cwe_errors(code_finding(rel(862)), link, baseline, {"B-1": MARK}) == []
+        assert frozen_cwe_errors(ok_chain, link, baseline, {"B-1": MARK}, {"P-1": "B-1"})   # chains too
 
 
 def test_frozen_requires_accepted_linked_baseline():
@@ -217,6 +220,16 @@ class AcceptedRevalidationTests(unittest.TestCase):
         pipeline.validate_synthesis(self.context, synthesis)
         kept = pipeline.admitted_synthesis(self.context, copy.deepcopy(synthesis))
         self.assertEqual([f["id"] for f in kept["findings"]], ["F-001"])
+
+    def test_chain_step_is_bound_to_the_accepted_finding_its_evidence_cites(self):
+        self.accepted_fixture()
+        accepted = pipeline.advantage_accepted(self.context)
+        cite = {"execution_id": self.context["baseline"]["execution_id"],
+                "artifact_ref": "final-verification/findings.json#F-003"}
+        chain = {"primitive_steps": [{"primitive_id": "P-1", "evidence_refs": ["app.py:1", cite]},
+                                     {"primitive_id": "P-2", "evidence_refs": ["app.py:2"]}]}
+        self.assertEqual(pipeline.inherited_steps(self.context, chain, accepted), {"P-1": "F-003"})
+        self.assertEqual(pipeline.inherited_steps(self.context, chain, {}), {})   # not accepted: no binding
 
     def test_advantage_accepted_cli_lists_relations_to_copy(self):
         import contextlib, io, json

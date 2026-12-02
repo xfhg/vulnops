@@ -308,12 +308,29 @@ def advantage_accepted(context):
     return accepted_baseline_ids(load_snapshot(base_of(context), ADVANTAGE_SNAPSHOT), baseline_findings(context))
 
 
+def inherited_steps(context, finding, accepted):
+    """primitive_id -> accepted-risk baseline finding id that the step's evidence cites."""
+    out = {}
+    for step in finding.get("primitive_steps") or []:
+        for ref in step.get("evidence_refs") or []:
+            if not (isinstance(ref, dict) and ref.get("execution_id") == context["baseline"]["execution_id"]):
+                continue
+            try:
+                record = core.resolve_reference(context, ref, kind="artifact")
+            except (ValueError, OSError):
+                continue   # unusable support is reported by the evidence checks
+            if isinstance(record, dict) and record.get("id") in accepted:
+                out.setdefault(step["primitive_id"], record["id"])
+    return out
+
+
 def finding_cwe_errors(context, finding, link, baseline, accepted):
     from accepted_risk import frozen_cwe_errors
     from cwe_catalog import load_catalog, synthesis_cwe_errors
     # The completed audit root holds the advisories that dependency findings' CWEs must match.
     return (synthesis_cwe_errors(Path(context["baseline"]["root"]), {"findings": [finding]}, load_catalog(),
-                                 allow_frozen=True) + frozen_cwe_errors(finding, link, baseline, accepted))
+                                 allow_frozen=True)
+            + frozen_cwe_errors(finding, link, baseline, accepted, inherited_steps(context, finding, accepted)))
 
 
 def record_source_receipts(context, phase, *, filename="source-receipts.json"):

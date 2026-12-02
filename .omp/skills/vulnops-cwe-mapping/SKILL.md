@@ -62,7 +62,8 @@ with the `mark_id` and `cwe_relations` to copy, using
 - Revalidating such a finding: its whole `cwe_relations` list, unchanged, each frozen.
 - A chain step it supplies: its matching relation, frozen, as that step's relation. It
   keeps its original `source` (e.g. `secret_table`, `advisory`); other chain steps stay
-  `model`. Every accepted baseline in a chain's `baseline_ids` needs a frozen step.
+  `model`. In a `new_chain`, a step whose evidence cites an accepted baseline finding
+  must carry that finding's relation frozen.
 - Impact expansions, baseline corrections and new roots are new assessments: map their
   CWEs normally; a frozen relation there fails the finding.
 - A pre-CWE baseline finding without `cwe_relations` is mapped normally.

@@ -309,7 +309,9 @@ def advantage_accepted(context):
 
 
 def inherited_steps(context, finding, accepted):
-    """primitive_id -> accepted-risk baseline finding id that the step's evidence cites."""
+    """primitive_id -> accepted-risk baseline finding ids that the step's own evidence cites."""
+    # ponytail: binds only through the step's evidence_refs; a step citing its baseline elsewhere
+    # (transitions, impact) is not forced frozen. Requiring that would reject chains that merely cite it.
     out = {}
     for step in finding.get("primitive_steps") or []:
         for ref in step.get("evidence_refs") or []:
@@ -320,7 +322,7 @@ def inherited_steps(context, finding, accepted):
             except (ValueError, OSError):
                 continue   # unusable support is reported by the evidence checks
             if isinstance(record, dict) and record.get("id") in accepted:
-                out.setdefault(step["primitive_id"], record["id"])
+                out.setdefault(step["primitive_id"], set()).add(record["id"])
     return out
 
 

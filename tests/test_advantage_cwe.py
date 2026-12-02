@@ -94,8 +94,13 @@ def test_frozen_chain_step_must_match_a_baseline_relation():
 def test_chain_step_citing_accepted_baseline_must_be_frozen():
     link = {"classification": "new_chain", "baseline_ids": ["B-1"]}
     remapped = chain_finding([step_rel("P-1", 22), step_rel("P-2", 862)])   # P-1 is B-1, re-mapped
-    assert frozen_cwe_errors(remapped, link, baseline, {"B-1": MARK}, {"P-1": "B-1"})
-    assert frozen_cwe_errors(ok_chain, link, baseline, {"B-1": MARK}, {"P-1": "B-1"}) == []
+    assert frozen_cwe_errors(remapped, link, baseline, {"B-1": MARK}, {"P-1": {"B-1"}})
+    assert frozen_cwe_errors(ok_chain, link, baseline, {"B-1": MARK}, {"P-1": {"B-1"}}) == []
+    two = {**baseline, "B-2": code_finding(rel(352, review="confirmed"))}
+    accepted = {"B-1": MARK, "B-2": "b" * 32}
+    both = {"classification": "new_chain", "baseline_ids": ["B-1", "B-2"]}
+    assert frozen_cwe_errors(ok_chain, both, two, accepted, {"P-1": {"B-1", "B-2"}}) == []   # froze one of them
+    assert frozen_cwe_errors(remapped, both, two, accepted, {"P-1": {"B-1", "B-2"}})
     # B-1 cited only as supporting evidence, not as a step: steps are mapped normally
     assert frozen_cwe_errors(remapped, link, baseline, {"B-1": MARK}, {}) == []
 
@@ -105,7 +110,7 @@ def test_frozen_rejected_on_new_assessments():
         link = {"classification": cls, "baseline_ids": ["B-1"]}
         assert frozen_cwe_errors(copy_with_frozen(base_finding, "B-1", MARK), link, baseline, {"B-1": MARK})
         assert frozen_cwe_errors(code_finding(rel(862)), link, baseline, {"B-1": MARK}) == []
-        assert frozen_cwe_errors(ok_chain, link, baseline, {"B-1": MARK}, {"P-1": "B-1"})   # chains too
+        assert frozen_cwe_errors(ok_chain, link, baseline, {"B-1": MARK}, {"P-1": {"B-1"}})   # chains too
 
 
 def test_frozen_requires_accepted_linked_baseline():
@@ -228,7 +233,7 @@ class AcceptedRevalidationTests(unittest.TestCase):
                 "artifact_ref": "final-verification/findings.json#F-003"}
         chain = {"primitive_steps": [{"primitive_id": "P-1", "evidence_refs": ["app.py:1", cite]},
                                      {"primitive_id": "P-2", "evidence_refs": ["app.py:2"]}]}
-        self.assertEqual(pipeline.inherited_steps(self.context, chain, accepted), {"P-1": "F-003"})
+        self.assertEqual(pipeline.inherited_steps(self.context, chain, accepted), {"P-1": {"F-003"}})
         self.assertEqual(pipeline.inherited_steps(self.context, chain, {}), {})   # not accepted: no binding
 
     def test_advantage_accepted_cli_lists_relations_to_copy(self):

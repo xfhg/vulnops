@@ -72,7 +72,7 @@ def frozen_relations(finding: dict) -> list[dict]:
 
 
 def frozen_cwe_errors(finding: dict, link: dict, baseline: dict[str, dict], accepted: dict[str, str],
-                      inherited: dict[str, str] | None = None) -> list[str]:
+                      inherited: dict[str, set[str]] | None = None) -> list[str]:
     """Advantage: CWEs of accepted-risk baseline findings are carried forward frozen, never re-mapped."""
     fid = finding.get("id", "?")
     strip = lambda r, keys: {k: v for k, v in r.items() if k not in keys}
@@ -96,11 +96,12 @@ def frozen_cwe_errors(finding: dict, link: dict, baseline: dict[str, dict], acce
     elif link["classification"] == "new_chain":
         # A step whose evidence cites an accepted-risk baseline finding is that finding: its CWE stays frozen.
         by_step = {r.get("primitive_id"): r for r in finding.get("cwe_relations") or []}
-        for pid, bid in (inherited or {}).items():
+        for pid, bids in (inherited or {}).items():
+            bids = {b for b in bids if (baseline.get(b) or {}).get("cwe_relations")}   # pre-CWE: mapped normally
             ref = (by_step.get(pid) or {}).get("frozen")
-            if (baseline.get(bid) or {}).get("cwe_relations") and not (
-                    isinstance(ref, dict) and ref.get("baseline_finding_id") == bid):
-                errors.append(f"{fid} step {pid} is accepted-risk baseline {bid}: copy its relation frozen")
+            if bids and not (isinstance(ref, dict) and ref.get("baseline_finding_id") in bids):
+                errors.append(f"{fid} step {pid} is accepted-risk baseline {', '.join(sorted(bids))}: "
+                              "copy its relation frozen")
     elif frozen_relations(finding):
         errors.append(f"{fid} {link['classification']} is a new assessment: frozen CWEs only revalidate an "
                       "accepted-risk baseline finding or supply a new chain's step")

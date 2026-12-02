@@ -462,6 +462,20 @@ class AdvantageReportingTests(unittest.TestCase):
         line = next(l for l in markdown.splitlines() if l.startswith("**CWE:**"))
         self.assertEqual(markdown.replace(line + "\n\n", "", 1), legacy)
 
+    def test_accepted_risk_snapshot_limitation_is_reported(self):
+        snapshot = self.base / "baseline/accepted-risk-snapshot.json"
+        _, clean = self.render()
+        self.assertNotIn("Accepted-risk labels", clean)   # no snapshot (legacy bundle): nothing to report
+        put(snapshot, {"marks": [], "limitation": "triage.db unreadable: database disk image is malformed"})
+        report, markdown = self.render()
+        note = "Accepted-risk labels may be incomplete: triage.db unreadable: database disk image is malformed."
+        self.assertIn(note, report["coverage"]["limitations"])
+        self.assertIn(note, markdown)
+        snapshot.write_text("{not json")
+        report, _ = self.render()
+        self.assertIn("Accepted-risk labels may be incomplete: accepted-risk snapshot unreadable.",
+                      report["coverage"]["limitations"])
+
     def test_mixed_evidence_and_derived_source_do_not_become_live_exploitation(self):
         self.context["mode"] = "diff"
         self.final["links"][0]["source_view"] = "derived"

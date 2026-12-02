@@ -1774,7 +1774,12 @@ def validate_accepted_findings(context, final):
 def report_projection(context):
     from advantage_baseline import effective_findings
     from advantage_reporting import _document
-    explanation_limits = []
+    from accepted_risk import ADVANTAGE_SNAPSHOT, load_snapshot
+    try:
+        marks_limit = load_snapshot(base_of(context), ADVANTAGE_SNAPSHOT).get("limitation")
+    except ValueError:
+        marks_limit = "accepted-risk snapshot unreadable"
+    explanation_limits = [f"Accepted-risk labels may be incomplete: {marks_limit}."[:1000]] if marks_limit else []
     assessment_context = context
     action_source = None
     if context["mode"] == "actions":

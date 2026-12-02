@@ -202,6 +202,13 @@ class AdvantageLifecycleTests(unittest.TestCase):
         _validate_snapshot(doc)
         self.assertEqual(doc["application"], context["repository"])
 
+    def test_failed_accepted_risk_snapshot_is_recorded_not_silent(self):
+        from unittest.mock import patch
+        with patch("triage_store.write_snapshot", side_effect=RuntimeError("boom")):
+            context = self.init()
+        doc = load(Path(context["scan_base"]) / "baseline/accepted-risk-snapshot.json")
+        self.assertEqual((doc["marks"], doc["limitation"]), ([], "accepted-risk marks unavailable: RuntimeError"))
+
     def test_complete_and_deleted_previous_products_never_select_continuation(self):
         first = self.init()
         old = empty_linked_execution(first)

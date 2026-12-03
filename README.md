@@ -5,10 +5,16 @@
 # VulnOps V5.X
 
 
-
 VulnOps is a **Red.Team audit platform** that turns application security assessments into defensible remediation priorities. It conducts coordinated intrusion campaigns across application codebases, establishes viable attack paths and their impact, and delivers independently reviewed findings with precise recommendations for code and control changes // **the actions that break the attack path**
 
 **Advantage** extends this work through informed-attacker investigation, using prior assessment intelligence to identify additional routes to compromise. **VulnOps @stake** brings the evidence and repair guidance into a single workspace, connecting security decisions with the files, controls and implementation steps engineering needs to address them.
+
+
+  [Check here for full standalone linux version project vulnOps-black](https://github.com/xfhg/vulnops-black)
+
+
+
+
 
 ```mermaid
 ---

@@ -10,7 +10,6 @@ import importlib.util
 import copy
 import hashlib
 import json
-import re
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path

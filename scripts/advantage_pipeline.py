@@ -15,6 +15,8 @@ from functools import lru_cache
 from pathlib import Path
 
 import advantage_contract as core
+from accepted_risk import frozen_relations
+from cwe_catalog import finalize_cwe, load_catalog
 from artifact_policy import DEFAULT_ARTIFACT_LIMIT, publication_content_error
 from dossier_contract import DossierAuthoringError, dossier_hash, validate_dossier, validate_dossier_review, _validate_source_example
 from evidence_accounting import diagnostic, summarize, validate_non_promoted
@@ -293,6 +295,43 @@ def baseline_findings(context):
                              expected_execution_id=context["baseline"]["execution_id"])
 
 
+
+
+class CweRelationError(ValueError):
+    """Controlled CWE diagnostics (ids, CWE numbers, refs), shown to the author when a dossier is excluded."""
+
+
+def advantage_accepted(context):
+    """Baseline finding id -> mark_id of accepted-risk marks frozen at Advantage init."""
+    from accepted_risk import ADVANTAGE_SNAPSHOT, accepted_baseline_ids, load_snapshot
+    return accepted_baseline_ids(load_snapshot(base_of(context), ADVANTAGE_SNAPSHOT), baseline_findings(context))
+
+
+def inherited_steps(context, finding, accepted):
+    """primitive_id -> accepted-risk baseline finding ids that the step's own evidence cites."""
+    # ponytail: binds only through the step's evidence_refs; a step citing its baseline elsewhere
+    # (transitions, impact) is not forced frozen. Requiring that would reject chains that merely cite it.
+    out = {}
+    for step in finding.get("primitive_steps") or []:
+        for ref in step.get("evidence_refs") or []:
+            if not (isinstance(ref, dict) and ref.get("execution_id") == context["baseline"]["execution_id"]):
+                continue
+            try:
+                record = core.resolve_reference(context, ref, kind="artifact")
+            except (ValueError, OSError):
+                continue   # unusable support is reported by the evidence checks
+            if isinstance(record, dict) and record.get("id") in accepted:
+                out.setdefault(step["primitive_id"], set()).add(record["id"])
+    return out
+
+
+def finding_cwe_errors(context, finding, link, baseline, accepted):
+    from accepted_risk import frozen_cwe_errors
+    from cwe_catalog import load_catalog, synthesis_cwe_errors
+    # The completed audit root holds the advisories that dependency findings' CWEs must match.
+    return (synthesis_cwe_errors(Path(context["baseline"]["root"]), {"findings": [finding]}, load_catalog(),
+                                 allow_frozen=True)
+            + frozen_cwe_errors(finding, link, baseline, accepted, inherited_steps(context, finding, accepted)))
 
 
 def record_source_receipts(context, phase, *, filename="source-receipts.json"):
@@ -1209,8 +1248,11 @@ def validate_synthesis(context, value):
     if promoted != set(findings):
         raise ValueError("synthesis cannot invent a finding without an owned investigation candidate")
     keys = set()
+    accepted = advantage_accepted(context) if findings else {}
     for fid, finding in findings.items():
         link = links[fid]
+        if errors := finding_cwe_errors(context, finding, link, baseline, accepted):
+            raise ValueError("; ".join(errors))
         if not set(link["baseline_ids"]) <= set(baseline) or not set(link["result_refs"]) <= known_results:
             raise ValueError("finding relies on unknown baseline or unvalidated result")
         if any(result_views[relative] != link["source_view"] for relative in link["result_refs"]):
@@ -1287,6 +1329,7 @@ def admitted_synthesis(context, draft, *, original=None):
     results, result_views = synthesis_inputs(context)
     known_results = set(results)
     baseline = baseline_findings(context)
+    accepted = advantage_accepted(context) if value["findings"] else {}
     kept, excluded, issues = [], [], []
     for index, finding in enumerate(value["findings"]):
         field = f"findings[{index}]"
@@ -1320,6 +1363,8 @@ def admitted_synthesis(context, draft, *, original=None):
             if not set(links[finding["id"]]["baseline_ids"]) <= baseline.keys():
                 raise EvidenceIssue("missing_record", "inherited primitive is unavailable as a usable accepted record")
             validate_finding(quality_context, finding, links[finding["id"]])
+            if cwe_errors := finding_cwe_errors(context, finding, link, baseline, accepted):
+                raise CweRelationError("; ".join(cwe_errors)[:500])
         except EvidenceIssue as exc:
             affected = field + "." + getattr(exc, "field", "links")
             found = [diagnostic(exc.code, owner, affected, [finding["id"]])]
@@ -1328,9 +1373,11 @@ def admitted_synthesis(context, draft, *, original=None):
             if publication_content_error(str(exc)):
                 raise ValueError("unsafe evidence diagnostic") from None
             found[0]["explanation"] = str(exc)
-        except (ValueError, OSError, KeyError, TypeError):
+        except (ValueError, OSError, KeyError, TypeError) as exc:
             found = [diagnostic("unreadable_content", owner, field, [finding["id"]])]
             found[0]["explanation"] = "The dossier does not establish valid source-backed proof and was excluded."
+            if isinstance(exc, CweRelationError) and not publication_content_error(str(exc)):
+                found[0]["explanation"] = "Invalid cwe_relations: " + str(exc)
         issues.extend(quality_context["_quality_issues"])
         if found:
             issues.extend(found)
@@ -1630,6 +1677,12 @@ def verification_projection(context):
             if result["finding_id"] != fid or result["assignment_sha256"] != core.digest(assignment):
                 raise ValueError("review does not bind its dossier assignment")
             validate_admission(context, "final-verification", fid, result, relative, core.digest(assignment))
+            effective = result["corrected_finding"] if result["status"] == "corrected" else candidates[fid]
+            if result["status"] in {"verified", "corrected"}:
+                if result["status"] == "corrected" and frozen_relations(effective) != frozen_relations(candidates[fid]):
+                    raise ValueError("a corrected finding cannot change frozen CWE relations")
+                effective = finalize_cwe(Path(context["baseline"]["root"]), candidates[fid], result, effective,
+                                         load_catalog(), allow_frozen=True)
         except (ValueError, OSError, KeyError, TypeError):
             reason = "No usable independent review was admitted; the finding remains unconfirmed."
             outcome = unsuccessful_outcome(workers, fid)
@@ -1637,7 +1690,6 @@ def verification_projection(context):
                 "reason": reason,
                 "assignment_ref": "final-verification/assignments.json"})
             continue
-        effective = result["corrected_finding"] if result["status"] == "corrected" else candidates[fid]
         accepted = result["status"] in {"verified", "corrected"}
         result_map[fid] = result
         documents.append(result)
@@ -1740,7 +1792,12 @@ def validate_accepted_findings(context, final):
 def report_projection(context):
     from advantage_baseline import effective_findings
     from advantage_reporting import _document
-    explanation_limits = []
+    from accepted_risk import ADVANTAGE_SNAPSHOT, load_snapshot
+    try:
+        marks_limit = load_snapshot(base_of(context), ADVANTAGE_SNAPSHOT).get("limitation")
+    except ValueError:
+        marks_limit = "accepted-risk snapshot unreadable"
+    explanation_limits = [f"Accepted-risk labels may be incomplete: {marks_limit}."[:1000]] if marks_limit else []
     assessment_context = context
     action_source = None
     if context["mode"] == "actions":

@@ -107,6 +107,19 @@ def sample_finding():
         "dependency": None, "secret": None})
 
 
+def with_cwe(finding):
+    """Add valid synthesis-stage cwe_relations (code or chain) to a fixture finding."""
+    from cwe_catalog import load_catalog
+    cause = finding["root_causes"][0]
+    def rel(pid=None):
+        return {"cwe_id": 89, "role": "step" if pid else "primary", "primitive_id": pid, "source": "model",
+                "rationale": "Root cause fixture.", "evidence_refs": [f"{cause['file']}:{cause['line']}"], "review": "proposed",
+                "corrected_from": None, "catalog_version": load_catalog().version}
+    steps = [s["primitive_id"] for s in finding.get("primitive_steps", [])]
+    finding["cwe_relations"] = [rel(p) for p in steps] if steps else [rel()]
+    return finding
+
+
 class DossierTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

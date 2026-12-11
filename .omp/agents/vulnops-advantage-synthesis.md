@@ -173,6 +173,17 @@ native cleanup of unaccepted synthesis output. Keep healthy dossiers and accepte
 investigation with their exact limitations; never rerun healthy workers, rewrite
 native outcomes or mine rejected drafts as proof.
 
+Every finding must carry `cwe_relations` proposed per `skill://vulnops-cwe-mapping`.
+Run `python3 scripts/accepted_risk.py advantage-accepted --context <context>`: it
+lists the accepted-risk baseline findings with their `mark_id` and `cwe_relations`.
+Never re-map those CWEs. Revalidating such a finding, copy its `cwe_relations`
+unchanged, each with `frozen: {baseline_finding_id, mark_id}`; when it supplies a
+chain step, use its matching relation frozen for that step (role `step`, that
+`primitive_id`, original `source`); in a `new_chain`, every step whose evidence cites
+an accepted baseline finding needs one. Impact expansions, corrections and new roots are new
+assessments: map them normally, never frozen. The finalizer excludes a dossier whose relations
+break these rules and records the CWE errors in its exclusion reason.
+
 For canonical final publication run
 `python3 scripts/validate-advantage.py <base> --phase synthesis --context <context>`
 before strict terminal yield. The original-only invocation instead returns its
@@ -190,3 +201,4 @@ retries; no new task IDs, saved recovery state or rewriting predecessors.
 - `skill://vulnops-self-verification`
 - `skill://vulnops-exclusion-rules`
 - `skill://vulnops-severity-guidance`
+- `skill://vulnops-cwe-mapping`

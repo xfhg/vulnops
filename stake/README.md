@@ -177,3 +177,7 @@ The UI uses React, Radix/shadcn-style components and Tailwind; React Flow with E
 The loopback API enforces its Host/Origin boundary. Bootstrap endpoints are `GET /api/workspace`, `/api/workspace/sources` and `/api/workspace/version`. `POST /api/workspace/sources` accepts exactly `ordinaryPath`, `advantagePath` and `expectedGeneration`; it requires same-origin JSON and permits no other mutation.
 
 Data requests carry `X-Stake-Workspace`. Missing generations return `428 reload_required`; stale generations return `409 workspace_changed`. Responses identify the generation used, and clients discard reads/pages crossing a replacement. Overlapping loads return `409 load_in_progress`; field admission errors return `422`. The source request body is capped at 64 KiB and each path at 16 KiB, independently of report size. There is no filesystem-listing or command-execution API. See [server routing](server/server.ts) and [source types](src/domain/sources.ts) for the complete contract.
+
+## Accepted-risk marks
+
+In local mode, open an assessed finding from an ordinary audit and choose **Accept risk** with a required reason; **Withdraw** reverses it. A mark is a label only: it never hides a finding or changes counts or filters. Advantage and historical records cannot be marked. Marks exported from the browser can be loaded with **Import marks** in Settings. In browser mode, marks are stored in this browser (IndexedDB) and a label shows only on the exact marked finding; **Export marks** in Settings downloads a file that local mode's **Import marks** accepts.

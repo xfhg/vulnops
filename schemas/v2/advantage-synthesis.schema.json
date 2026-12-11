@@ -2358,6 +2358,14 @@
         "contributors": {
           "$ref": "#/$defs/contributors"
         },
+        "cwe_relations": {
+          "type": "array",
+          "items": {
+            "$ref": "synthesis-findings.schema.json#/$defs/cweRelation"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
         "optional_support": {
           "type": "array",
           "items": {

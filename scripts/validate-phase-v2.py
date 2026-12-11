@@ -16,6 +16,8 @@ from evidence_accounting import classify_refs, summarize
 from exploration_evidence import recon_evidence_quality
 from objective_contract import validate_investigation_document
 from dossier_contract import objective_assessments
+from cwe_catalog import finalize_cwe, load_catalog, synthesis_cwe_errors
+from accepted_risk import accepted_risk_counts,finalize_accepted_risk, synthesis_accepted_risk_errors
 from synthesis_contract import semantic_synthesis
 from gap_dossier import (accepted_candidates, synthesis_selector, validate_unreviewed,
                          validate_review_admission)
@@ -174,6 +176,8 @@ def validate_final_results(root:Path,scan:Path,target:Path,context:dict,final:di
                 finding["status"]="needs_environment"
                 finding["verification"]={**finding["verification"],"level":"environment_required"}
                 finding["closure_rationale"]=result["closure_reason"]
+            finding=finalize_cwe(scan,candidate,result,finding,load_catalog())
+            finding=finalize_accepted_risk(scan,candidate,result,finding)
             finding.update(verdict="needs_environment" if finding["status"]=="needs_environment" else "confirmed",
                            model_diversity=finding_diversity(finding["contributors"],result["model"]),independent_verification_ref=ref)
             if assessment_ref(context):finding["assessment_context"]=assessment_ref(context)
@@ -340,6 +344,8 @@ def main()->int:
             expected=module.finalize_document(scan,context,copy.deepcopy(doc))
             for key in ("input_claims","non_promoted","unreviewed","evidence_quality","objective_assessments"):
                 if doc.get(key)!=expected.get(key):errors.append(f"synthesis {key} differs from canonical local accounting")
+            errors.extend(synthesis_cwe_errors(scan,doc,load_catalog()))
+            errors.extend(synthesis_accepted_risk_errors(scan,doc))
         except (ValueError,OSError,KeyError,TypeError) as exc:errors.append(str(exc))
     elif phase=="final-verification":
         schema(root,"final-findings.schema.json",scan/"final-verification/findings.json",errors);final_doc=load(scan/"final-verification/findings.json",errors) or {}
@@ -389,6 +395,7 @@ def main()->int:
                 expected_counts[severity]=sum(row["severity"]==severity for row in confirmed)
             for origin in module.ORIGINS:
                 expected_counts[origin]=sum(row["origin"]==origin for row in confirmed)
+            expected_counts.update(accepted_risk_counts(projection["findings"]))
             for key,value in expected_counts.items():
                 if summary.get(key)!=value:errors.append(f"report summary.{key} differs from accepted assessment projection")
             if (scan/"report/security-report.md").read_text(encoding="utf-8")!=module.render_markdown(report,scan):

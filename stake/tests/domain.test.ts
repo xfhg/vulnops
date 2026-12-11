@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCodeIndex, canonicalJson, filterFindings, findingKey, localEntityKey, normalizeWorkspace, summarizeWorkspace, type AdmittedBundle, type JsonRecord, type RawFinding } from '../src/domain';
+import { cweUrl } from '../src/domain/cwe';
 
 function finding(id = 'F-001', overrides: Partial<RawFinding> = {}): RawFinding {
   return { id, title: `Object authorization ${id}`, severity: 'high', verdict: 'confirmed', status: 'verified', finding_kind: 'code', impact: 'Another account can be read.',
@@ -250,5 +251,22 @@ describe('publication presentation adapters', () => {
     expect(workspace.findings[0].verificationLevel).toBe('environment_required');
     expect(workspace.findings[0].raw.exploitation?.steps[0].evidence_status).toBe('environment_required');
     expect(workspace.findings[0].raw.technical_examples?.[0].execution_status).toBe('not_executed');
+  });
+  it('cwes lists distinct integer ids from cwe_relations', () => {
+    const raw = finding('F-1', { cwe_relations: [{ cwe_id: 639, role: 'primary' }, { cwe_id: 639, role: 'step' }, { cwe_id: null, role: 'advisory' }, { cwe_id: 287, role: 'step' }] });
+    expect(normalizeWorkspace([bundle('audit-one', [raw])]).findings[0].cwes).toEqual([639, 287]);
+  });
+  it('cwes ignores non-integer and null ids', () => {
+    const raw = finding('F-1', { cwe_relations: [{ cwe_id: 'CWE-89' }, { cwe_id: 0 }, { cwe_id: -1 }, { cwe_id: 1.5 }, { cwe_id: null }, 'x'] });
+    expect(normalizeWorkspace([bundle('audit-one', [raw])]).findings[0].cwes).toEqual([]);
+  });
+  it('filters by cwe without changing other results', () => {
+    const list = normalizeWorkspace([bundle('audit-one', [finding('F-1', { cwe_relations: [{ cwe_id: 639, role: 'primary' }] }), finding('F-2')])]).findings;
+    expect(filterFindings(list, { cwe: '639' }).map(f => f.id)).toEqual(['F-1']);
+    expect(filterFindings(list, { cwe: 'all' })).toHaveLength(2);
+    expect(filterFindings(list, {})).toHaveLength(2);
+  });
+  it('cweUrl builds the MITRE definition link', () => {
+    expect(cweUrl(89)).toBe('https://cwe.mitre.org/data/definitions/89.html');
   });
 });

@@ -22,7 +22,7 @@ import advantage_contract as core
 import advantage_pipeline as pipeline
 from dossier_contract import dossier_hash
 from objective_contract import stable_id
-from test_dossiers import sample_finding, add_dossier, review_dossier
+from test_dossiers import sample_finding, add_dossier, review_dossier, with_cwe
 
 
 def put(path, value):
@@ -202,7 +202,7 @@ def authored_chain(context, objective, result_ref, identity="F-001", rejected=Fa
         "evidence_refs": ["app.py:11-12"], "substitutions": [], "execution_status": "not_executed", "observation_refs": []}]
     link = {"finding_id": identity, "classification": "new_chain", "baseline_ids": [], "result_refs": [result_ref], "source_view": "base"}
     finding["contributors"] = pipeline.contributor_union(context, finding, link)
-    return finding, link
+    return with_cwe(finding), link
 
 
 def authored_review(context, finding, assignment, rejected=False):
@@ -213,7 +213,10 @@ def authored_review(context, finding, assignment, rejected=False):
         joint_conditions={k: v for k, v in resolution("locally_unresolved" if rejected else "established", "app.py:11-15").items() if k not in {"established_facts", "counterevidence"}},
         corrections=[], corrected_finding=None, actor=assignment["actor"], model=assignment["selector"],
         model_diversity=all(pipeline.split_selector(c["selector"])[:2] != pipeline.split_selector(assignment["selector"])[:2] for c in finding["contributors"]),
-        assignment_sha256=core.digest(assignment), attempt=1, fresh_context=True)
+        assignment_sha256=core.digest(assignment), attempt=1, fresh_context=True,
+        cwe_reviews=[{"role": r["role"], "primitive_id": r["primitive_id"], "outcome": "confirmed", "cwe_id": r["cwe_id"],
+                      "reason": "Reviewed.", "evidence_refs": list(r["evidence_refs"])}
+                     for r in finding.get("cwe_relations", []) if "frozen" not in r and r.get("source") == "model"])
     objective = pipeline.read_local(context, "planning/plan.json")["objectives"][0]
     return review_dossier(finding, result, success_condition=objective["success_condition"], satisfied=not rejected)
 
@@ -617,6 +620,7 @@ class AdvantagePipelineTests(unittest.TestCase):
         draft = self.synthesis_fixture()
         first = draft["findings"][0]
         first.update(finding_kind="code", primitive_steps=[], transitions=[])
+        with_cwe(first)
         for step in first["exploitation"]["steps"]:
             step["primitive_ids"] = []
         draft["links"][0]["classification"] = "new_root"

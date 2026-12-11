@@ -185,6 +185,18 @@ def initialize(args) -> dict:
             "patch_ref": (context["patch_binding"] or {}).get("patch_ref"), "limitations": []}}
         catalog = build_catalog(context, scan)
         atomic_json(base / "baseline/catalog.json", catalog)
+        try:   # marks are frozen read-only for this invocation; a failure is a limitation, never an abort
+            from accepted_risk import ADVANTAGE_SNAPSHOT
+            from triage_store import write_snapshot
+            write_snapshot(ROOT, context["repository"], base / ADVANTAGE_SNAPSHOT, os.environ.get("VULNOPS_TRIAGE_DB"),
+                           readonly=True, fallback=scan / "triage/accepted-risk-snapshot.json")
+        except Exception as exc:   # record the gap so the report states it, instead of reading as "no marks"
+            try:
+                atomic_json(base / ADVANTAGE_SNAPSHOT, {"schema_version": "2.0", "application": context["repository"],
+                    "generated_at": now(), "marks": [],
+                    "limitation": f"accepted-risk marks unavailable: {type(exc).__name__}"})
+            except Exception:
+                pass
         document = context_document(context)
         # Exclusive immutable input publication; no mutable context or last-run pointer.
         with input_path.open("x", encoding="utf-8") as handle:

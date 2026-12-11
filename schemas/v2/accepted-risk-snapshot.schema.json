@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VulnOps V5 Accepted-Risk Snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "application", "generated_at", "limitation", "marks"],
+  "properties": {
+    "schema_version": {"const": "2.0"},
+    "application": {"type": "string", "minLength": 1},
+    "generated_at": {"type": "string", "minLength": 1},
+    "limitation": {"type": ["string", "null"], "maxLength": 1000},
+    "marks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mark_id", "fingerprint", "reason", "marked_at", "imported_from_export", "origin_run_id",
+                     "origin_finding_id", "origin_title", "origin_severity", "origin_primary_cwe", "origin_cwe_relations", "origin_summary"],
+        "properties": {
+          "mark_id": {"type": "string", "minLength": 1},
+          "fingerprint": {"type": "string", "minLength": 1},
+          "reason": {"type": "string", "minLength": 1},
+          "marked_at": {"type": "string", "minLength": 1},
+          "imported_from_export": {"type": "boolean"},
+          "origin_run_id": {"type": "string", "minLength": 1},
+          "origin_finding_id": {"type": "string", "minLength": 1},
+          "origin_title": {"type": ["string", "null"]},
+          "origin_severity": {"type": ["string", "null"]},
+          "origin_primary_cwe": {"type": ["integer", "null"]},
+          "origin_cwe_relations": {"type": "array"},
+          "origin_summary": {"type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}

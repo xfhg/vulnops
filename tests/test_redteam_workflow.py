@@ -22,7 +22,7 @@ from intrusion_contract import snapshot_ref
 from model_identity import finding_contributors, finding_diversity
 from objective_contract import stable_id
 from objective_fixtures import objective_binding, objective_registry
-from test_dossiers import add_dossier, review_dossier, sample_finding
+from test_dossiers import add_dossier, review_dossier, sample_finding, with_cwe
 from test_greenfield_v2 import attack_path, attribute_recon, provenance, write as write_json
 from test_sast_contextual_planning import attack_class, clean_result, mapping, threat_model
 from test_investigation_source import fixture as source_fixture
@@ -415,7 +415,7 @@ def exercise_pipeline(base: Path, *, git_identity: bool = False, reject_findings
         rationale="The existing ownership predicate rejects tenant-b records before returning data.", evidence_refs=["app.py:4-10"])
     finding["remediation"]["containment"] = [{"description": "Temporarily remove the legacy route from ROUTES while fixing its shared consumer.", "component_ids": ["component-1"], "evidence_refs": ["app.py:15"]}]
     finding["remediation"]["limitations"] = ["The proposed fix and regression checks were not executed; no reliable existing detection signal was established."]
-    finding = qualify(finding)
+    finding = with_cwe(qualify(finding))
     finding["contributors"] = finding_contributors(scan, finding, routing, source_root=source, repositories=context["repositories"])
     write(scan / "synthesis/findings.json", {"schema_version": "2.0", "run_id": context["run_id"], "findings": [finding],
         "non_promoted": [closure], "objective_assessments": objective_assessments(scan, [finding])})
@@ -447,7 +447,9 @@ def exercise_pipeline(base: Path, *, git_identity: bool = False, reject_findings
         "joint_conditions": {"outcome": "established", "reason": "The dispatcher accepts route and ID while retaining the trusted principal.",
                              "evidence_refs": [finding["source_refs"][0]["artifact_ref"]], "missing_fact": "", "next_action": ""},
         "corrections": [], "corrected_finding": None, "actor": "vulnops-independent-verify-one", "model": reviewer,
-        "model_diversity": finding_diversity(finding["contributors"], reviewer)}
+        "model_diversity": finding_diversity(finding["contributors"], reviewer),
+        "cwe_reviews": [{"role": r["role"], "primitive_id": r["primitive_id"], "outcome": "confirmed", "cwe_id": r["cwe_id"],
+                         "reason": "Reviewed root cause.", "evidence_refs": r["evidence_refs"]} for r in finding["cwe_relations"]]}
     if reject_findings:
         review.update(status="rejected", closure_reason="Synthetic negative review does not establish the candidate's attacker reachability.")
     review_dossier(finding, review, success_condition=read_objective["success_condition"])
@@ -489,6 +491,8 @@ def exercise_pipeline(base: Path, *, git_identity: bool = False, reject_findings
         links = re.findall(r"\]\(([^)\n]+)\)", text)
         for link in links:
             parsed = urlsplit(link)
+            if re.fullmatch(r"https://cwe\.mitre\.org/data/definitions/[0-9]+\.html", link):
+                continue  # the renderer's only external destination: the public CWE definition
             assert not parsed.scheme and not parsed.netloc, link
             if parsed.path:
                 destination = (bundle / "report" / unquote(parsed.path)).resolve()

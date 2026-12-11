@@ -798,6 +798,14 @@ Exit `0` means validated composition decisions permit empty synthesis; do not la
 a model. Exit `2` means candidate or unresolved composition work requires synthesis.
 Other exits fail. Primitive-only updates must be composed or explicitly deferred.
 
+Every synthesized finding carries `cwe_relations` proposed from
+`config/cwe-catalog.json`, and `finalize-synthesis.py` rejects missing or invalid
+relations.
+
+Findings matching a mark in `triage/accepted-risk-snapshot.json` by fingerprint carry
+`accepted_risk` (confirmed or rejected); `finalize-synthesis.py` rejects a missing or
+non-candidate decision. Marks never hide or change findings.
+
 When required, launch top-level task `Synthesis` with agent
 `vulnops-synthesis`. It reads the evidence index, SAST verified findings, and
 intrusion results and writes only:
@@ -869,6 +877,9 @@ Every verifier must:
   treating a contradicted route or an unrelated observation as goal proof;
 - record `assessment_context: {attempt_id: context.attempt_id}` only after actually
   challenging the effective claim against current source;
+- challenge every `source: model` CWE relation of the effective finding and return `cwe_reviews`;
+- for a finding with a confirmed `accepted_risk` match, return `accepted_risk_review`
+  (`holds` or `needs_rereview`): same finding and not worse, never acceptability;
 - write one result under `final-verification/results/<finding-id>.json`;
 - record its canonical `actor` and full assigned `model`, and compute
   finding-specific `model_diversity` against every effective contributor; and
@@ -933,6 +944,9 @@ normalized provider/model with every investigation/review contributor, not the
 publisher, lead or synthesizer. Effort alone is not diversity. Red reviewing Red
 is same-model fresh-context verification regardless of synthesis model.
 Aggregate diversity requires a nonempty accepted set with every finding diverse.
+Findings with a confirmed `accepted_risk` match show an "Accepted risk" label;
+`summary.accepted_risk` and `summary.accepted_risk_needs_rereview` count them
+separately and confirmed totals are unchanged.
 Keep integrity and assessment distinct: zero confirmed findings may accompany
 `substantially_unresolved`. Preserve actor paths, semantic transitions, scanner
 accounting, established capabilities, unresolved and unscheduled work, experiments,
@@ -972,7 +986,7 @@ Deliver the sanitized report and canonical phase directories (`repo-context/`,
 `final-verification/`, `report/`), preserving relative layout and supporting
 records. New completed products carry publication identity/provenance in canonical
 JSON and do not require mutable manifests or task ledgers. Include
-`gap-exploration/` and all canonical supporting records when present; legacy
+`gap-exploration/`, `triage/` and all canonical supporting records when present; legacy
 completed inputs remain readable without rewriting them. Omit source, runtime
 state, credentials, raw output and recovery archives. Markdown alone is not
 complete evidence. Link whole JSON artifacts and name record IDs separately;
@@ -1321,6 +1335,7 @@ analysis and record the environment limitation.
 | `gap_graph.py`, `gap-dossier.py` | On-demand qualified navigation and protected downstream cohort allowances |
 | `empty-synthesis.py`, `finalize-synthesis.py` | Empty path and strict finding closure |
 | `finalize-verification.py` | Verifier identity, corrections, chain-step closure, final findings |
+| `triage_store.py` | Sole writer of `triage/triage.db`: CWE catalog, finding fingerprints and accepted-risk marks (withdrawn, never deleted) |
 | `render-report.py`, `render-advantage-report.py` | Sanitized current/historical/unresolved report projections |
 | `init-advantage.py`, `advantage_lifecycle.py`, native guard hooks | Fresh immutable intake, process-only task coordination and owned teardown |
 | `validate-advantage.py`, `advantage-status.sh` | Fresh `--phase` gates and explicit-path read-only completion/portable checks |
@@ -1543,7 +1558,10 @@ useful security proof within live deadlines/resource/concurrency controls, not a
 max_attempts dispatch gate.
 Never rewrite native worker statuses, fabricate reviews, reset IDs, add a repair
 pool or redispatch healthy work. Missing assessments are not clean/zero-vulnerability
-claims. Malformed dossiers provide no publication authority or empty success.
+claims. Advantage reviewers return `cwe_reviews` for every non-frozen model CWE
+relation and never review or change a `frozen` one; a missing, invalid or frozen-altering
+review leaves that finding unconfirmed, never failing the phase. Malformed dossiers
+provide no publication authority or empty success.
 Reject foreign provenance locally; corrupted execution-wide ownership, unsafe
 access, forbidden execution and secret disclosure remain hard safety failures.
 
@@ -1572,6 +1590,11 @@ No historical assertion grants a current attacker capability without new proof.
 Read complete canonical unreviewed cohorts into baseline intelligence, preserving
 their IDs, reasons and next actions beyond report display caps; never grant them
 accepted capability status.
+Every Advantage dossier carries `cwe_relations`; one relying on a baseline finding
+matched by `baseline/accepted-risk-snapshot.json` copies that finding's relations
+unchanged with `frozen` when revalidating it or as a `new_chain` step citing it (never
+for impact expansions, corrections or new roots), and `validate_synthesis` rejects
+missing relations, re-mapped or unfrozen accepted steps and unlinked frozen CWEs.
 New investigator and independent verifier results carry
 `assessment_context` with the active `attempt_id` and `assessment_id` after actual
 source review. Retained own accepted outcomes keep their assessed scope and

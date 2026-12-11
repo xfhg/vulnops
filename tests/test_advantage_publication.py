@@ -2,7 +2,10 @@
 import copy
 import hashlib
 import json
+import os
 import shutil
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -66,6 +69,39 @@ class RetainedPublicationTests(unittest.TestCase):
             self.assertEqual((self.base / relative).read_bytes(), data)
         with self.assertRaisesRegex(ValueError, "already exists"):
             publication.publish(self.base, "standard")
+
+    def test_legacy_advantage_bundle_without_cwe_still_valid(self):
+        # A bundle produced before CWE mapping: no relations on findings, no cwe_reviews on reviews.
+        for relative in ("synthesis/findings.json", "final-verification/findings.json"):
+            value = core.load(self.base / relative)
+            for finding in value["findings"]:
+                finding.pop("cwe_relations", None)
+            put(self.base / relative, value)
+        final = core.load(self.base / "final-verification/findings.json")
+        assignments = []
+        for finding in final["findings"]:
+            path = self.base / finding["independent_verification_ref"]
+            review = core.load(path)
+            review.pop("cwe_reviews", None)
+            review["dossier_review"]["dossier_sha256"] = pipeline.dossier_hash(finding)
+            assignment = {"finding_id": finding["id"], "candidate_sha256": pipeline.dossier_hash(finding),
+                          "actor": review["actor"], "selector": review["model"], "fresh_context": True,
+                          "result_ref": finding["independent_verification_ref"]}
+            review["assignment_sha256"] = core.digest(assignment)
+            assignments.append(assignment)
+            put(self.base / f"final-verification/packets/{finding['id']}.json", assignment)
+            put(path, review)
+            for row in final["reviews"]:
+                if row["finding_id"] == finding["id"]:
+                    row["sha256"] = core.sha256_file(path)
+        put(self.base / "final-verification/assignments.json", core.envelope(self.fixture.context, assignments=assignments))
+        put(self.base / "final-verification/findings.json", final)
+        publication.publish(self.base, "standard")
+        self.assertNotIn("**CWE:**", (self.base / "report/security-report.md").read_text())
+        with patch.dict(os.environ, {"VULNOPS_ADVANTAGE_CALL": ""}):
+            result = subprocess.run([sys.executable, str(fixtures.ROOT / "scripts/validate-advantage.py"), str(self.base), "--portable"],
+                                    capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_changed_review_and_missing_assignment_cannot_publish(self):
         path = self.base / "final-verification/results/F-001.json"

@@ -42,7 +42,8 @@ def markdown_links(markdown):
             continue
         if fence is None:
             prose.append(line)
-    return re.findall(r"(?<!!)\[[^\]\n]*\]\(([^)\n]+)\)", "\n".join(prose))
+    links = re.findall(r"(?<!!)\[[^\]\n]*\]\(([^)\n]+)\)", "\n".join(prose))
+    return [l for l in links if not re.fullmatch(r"https://cwe\.mitre\.org/data/definitions/[0-9]+\.html", l)]
 
 
 class AdvantageReportingTests(unittest.TestCase):
@@ -448,6 +449,32 @@ class AdvantageReportingTests(unittest.TestCase):
             self.assertIn(f'<a id="{anchor}"></a>', markdown)
             self.assertIn(f"](#{anchor})", markdown)
         self.assertEqual(snapshot(self.base / "final-verification"), before)
+
+    def test_advantage_markdown_has_cwe_line_and_legacy_has_none(self):
+        relations = self.final["findings"][0].pop("cwe_relations")
+        _, legacy = self.render()
+        self.assertNotIn("**CWE:**", legacy)
+        relations[0]["frozen"] = {"baseline_finding_id": "F-001", "mark_id": "a" * 32}
+        self.final["findings"][0]["cwe_relations"] = relations
+        _, markdown = self.render()
+        self.assertIn("**CWE:** P-ROUTE: [CWE-89](", markdown)
+        self.assertIn("(confirmed) · risk accepted; P-QUEUE", markdown)
+        line = next(l for l in markdown.splitlines() if l.startswith("**CWE:**"))
+        self.assertEqual(markdown.replace(line + "\n\n", "", 1), legacy)
+
+    def test_accepted_risk_snapshot_limitation_is_reported(self):
+        snapshot = self.base / "baseline/accepted-risk-snapshot.json"
+        _, clean = self.render()
+        self.assertNotIn("Accepted-risk labels", clean)   # no snapshot (legacy bundle): nothing to report
+        put(snapshot, {"marks": [], "limitation": "triage.db unreadable: database disk image is malformed"})
+        report, markdown = self.render()
+        note = "Accepted-risk labels may be incomplete: triage.db unreadable: database disk image is malformed."
+        self.assertIn(note, report["coverage"]["limitations"])
+        self.assertIn(note, markdown)
+        snapshot.write_text("{not json")
+        report, _ = self.render()
+        self.assertIn("Accepted-risk labels may be incomplete: accepted-risk snapshot unreadable.",
+                      report["coverage"]["limitations"])
 
     def test_mixed_evidence_and_derived_source_do_not_become_live_exploitation(self):
         self.context["mode"] = "diff"

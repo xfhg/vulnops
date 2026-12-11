@@ -125,6 +125,11 @@ The binding covers prerequisites, actions, examples and repair claims, including
 substantive changes phrased as prose. Publication cannot author additions after
 review or claim later-source applicability. There is no report-only restart.
 
+Challenge every non-frozen `source: model` CWE relation of the effective finding and
+return `cwe_reviews` per the CWE mapping skill. Never review a relation carrying
+`frozen`, and never alter or drop one in a corrected dossier. A missing or invalid
+review leaves the finding unconfirmed.
+
 Derive diversity from the actual reviewer against the union of all relied-on
 baseline and linked contributors of the effective dossier. Compare model identity,
 not prose authorship or effort. Red reviewing any relied-on Red contribution
@@ -147,3 +152,4 @@ source-bundle corrections or peer completion messages. No delegation or new scan
 - `skill://vulnops-self-verification`
 - `skill://vulnops-exclusion-rules`
 - `skill://vulnops-severity-guidance`
+- `skill://vulnops-cwe-mapping`
